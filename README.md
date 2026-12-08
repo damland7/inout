@@ -42,6 +42,12 @@ For Android/iOS, select an installed emulator/simulator using flutter devices an
 Generated platform scaffolding is included to run this isolated package; Damla remains the final project-setup owner.
 No Firebase, real authentication or email delivery is implemented in Step 2.2.
 
+## Step 3 Firebase (H1)
+
+`lib/main.dart` starts Firebase, registers the session providers and opens a splash until the auth session is known, then Log In (signed out) or Home (after the account's data has arrived). The repo holds no Firebase config: someone with access to the InOut Firebase project runs `flutterfire configure` for Android and iOS first. Without it the app shows "Firebase is not configured". `lib/main_account.dart` and `lib/main_preview.dart` still run without Firebase.
+
+Shared data contract (`lib/data/firestore_schema.dart`): `users/{uid}`, `users/{uid}/meals/{id}`, `users/{uid}/workouts/{id}`. Days are stored as `yyyy-MM-dd` of the device's local calendar day. Screens keep reading the typed shared state; Firestore calls live in `lib/data/`.
+
 ## Shared interfaces
 
 Read [docs/step2_contract.md](docs/step2_contract.md) and `lib/shared/contracts.dart` before integration.
