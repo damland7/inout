@@ -1,5 +1,11 @@
+import 'dart:convert';
+
 import '../shared/models.dart';
 import '../shared/placeholder_data.dart';
+import '../shared/validators.dart';
+
+part 'food_item_codec.dart';
+part 'workout_entry_codec.dart';
 
 /// The shared Firestore contract for every signed-in account.
 ///
@@ -46,19 +52,6 @@ abstract final class MealFields {
 
   /// Milliseconds since epoch of the first save. Keeps the order entries
   /// were added in. Edits do not change it.
-  static const addedAt = 'addedAt';
-}
-
-/// Fields of `users/{uid}/workouts/{id}`.
-abstract final class WorkoutFields {
-  static const activity = 'activity';
-  static const minutes = 'minutes';
-  static const kcalBurned = 'kcalBurned';
-
-  /// Local calendar day, as a [dayKey].
-  static const day = 'day';
-
-  /// See [MealFields.addedAt].
   static const addedAt = 'addedAt';
 }
 
@@ -189,37 +182,31 @@ abstract final class FirestoreCodec {
   static Map<String, Object?> workoutToFirestore(
     WorkoutEntry entry, {
     int? addedAtMs,
-  }) => {
-    WorkoutFields.activity: entry.activity,
-    WorkoutFields.minutes: entry.minutes,
-    WorkoutFields.kcalBurned: entry.kcalBurned,
-    WorkoutFields.day: dayKey(entry.date),
-    WorkoutFields.addedAt: ?addedAtMs,
-  };
+  }) => _WorkoutEntryCodec.encode(entry, addedAtMs: addedAtMs);
 
   static WorkoutEntry? workoutFromFirestore(
     String id,
     Map<String, Object?> data,
-  ) {
-    final activity = data[WorkoutFields.activity];
-    final minutes = data[WorkoutFields.minutes];
-    final kcal = data[WorkoutFields.kcalBurned];
-    final day = parseDayKey(data[WorkoutFields.day]);
-    if (activity is! String || minutes is! num || kcal is! num) return null;
-    if (day == null) return null;
-    return WorkoutEntry(
-      id: id,
-      activity: activity,
-      minutes: minutes.round(),
-      kcalBurned: kcal.toDouble(),
-      date: day,
-    );
-  }
+  ) => _WorkoutEntryCodec.decode(id, data);
 
   /// Same as [mealsFromDocs], for workouts.
   static List<WorkoutEntry> workoutsFromDocs(
     Iterable<(String, Map<String, Object?>)> docs,
   ) => _decodeSorted(docs, workoutFromFirestore, WorkoutFields.addedAt);
+
+  static Map<String, Object?> foodToFirestore(FoodItem item) =>
+      _FoodItemCodec.encode(item);
+
+  static FoodItem? foodFromFirestore(String id, Map<String, Object?> data) =>
+      _FoodItemCodec.decode(id, data);
+
+  /// Returns valid catalog entries in the order supplied by the repository.
+  static List<FoodItem> foodsFromDocs(
+    Iterable<(String, Map<String, Object?>)> docs,
+  ) => [
+    for (final (id, data) in docs)
+      if (foodFromFirestore(id, data) case final FoodItem item) item,
+  ];
 
   // ------------------------------------------------------------ helpers
 
@@ -240,7 +227,8 @@ abstract final class FirestoreCodec {
       final entry = decode(id, data);
       if (entry == null) continue;
       final addedAt = data[addedAtField];
-      rows.add((addedAt is num ? addedAt.toInt() : 0, id, entry));
+      final order = addedAt is num && addedAt.isFinite ? addedAt.toInt() : 0;
+      rows.add((order, id, entry));
     }
     rows.sort((a, b) {
       final byTime = a.$1.compareTo(b.$1);
@@ -249,3 +237,11 @@ abstract final class FirestoreCodec {
     return [for (final row in rows) row.$3];
   }
 }
+
+bool _isDocumentId(String id) =>
+    id.trim().isNotEmpty &&
+    !id.contains('/') &&
+    id != '.' &&
+    id != '..' &&
+    !(id.length >= 4 && id.startsWith('__') && id.endsWith('__')) &&
+    utf8.encode(id).length <= 1500;
