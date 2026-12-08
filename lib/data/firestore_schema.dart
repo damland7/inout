@@ -1,5 +1,6 @@
 import '../shared/models.dart';
 import '../shared/placeholder_data.dart';
+import '../shared/validators.dart';
 
 /// The shared Firestore contract for every signed-in account.
 ///
@@ -165,11 +166,18 @@ abstract final class FirestoreCodec {
     final servings = data[MealFields.servings];
     final type = _mealType(data[MealFields.mealType]);
     final day = parseDayKey(data[MealFields.day]);
-    if (foodName is! String || kcal is! num || servings is! num) return null;
+    if (id.trim().isEmpty || foodName is! String || foodName.trim().isEmpty) {
+      return null;
+    }
+    if (kcal is! num || servings is! num) return null;
+    if (!InOutValidators.isValidKcalPerServing(kcal) ||
+        !InOutValidators.isValidMealServings(servings)) {
+      return null;
+    }
     if (type == null || day == null) return null;
     return MealEntry(
       id: id,
-      foodName: foodName,
+      foodName: foodName.trim(),
       kcalPerServing: kcal.toDouble(),
       servings: servings.toDouble(),
       mealType: type,
