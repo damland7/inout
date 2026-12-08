@@ -9,6 +9,13 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Step 3 backend (H1). Firebase plugins = Flutter BoM 5.2.0
+  # (needs Dart ^3.12 / Flutter >=3.44; the team is on 3.47.8).
+  cloud_firestore: ^7.2.0
+  firebase_auth: ^7.1.0
+  firebase_core: ^5.2.0
+  provider: ^6.1.5
+  shared_preferences: ^2.5.3
 
 dev_dependencies:
   flutter_test:

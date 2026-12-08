@@ -1,0 +1,168 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../shared/models.dart';
+import 'account_binding.dart';
+import 'auth_session.dart';
+import 'user_data_repository.dart';
+
+/// Keeps the shared state on the signed-in account's `users/{uid}` data.
+///
+/// When the uid changes (sign in, sign out, or account A → B) it cancels the
+/// previous account's streams, empties the state, and listens to the new
+/// account. [isReadyFor] stays false until the new account's profile, meals
+/// and workouts have each arrived once, so screens wait for B's data and
+/// never show A's.
+class AccountSync extends ChangeNotifier implements AccountBackend {
+  AccountSync({
+    required this._session,
+    required this._repository,
+    required this._state,
+  }) {
+    _session.addListener(_onAuthChanged);
+    _onAuthChanged();
+  }
+
+  final AuthSession _session;
+  final UserDataRepository _repository;
+  final AccountBoundState _state;
+
+  final List<StreamSubscription<Object?>> _subscriptions = [];
+  String? _uid;
+  int _generation = 0;
+  bool _profileLoaded = false;
+  bool _mealsLoaded = false;
+  bool _workoutsLoaded = false;
+  Object? _loadError;
+  Object? _writeError;
+  bool _disposed = false;
+
+  /// uid whose data the state currently holds (or is loading).
+  String? get boundUid => _uid;
+
+  /// True once [uid]'s profile, meals and workouts have all arrived.
+  bool isReadyFor(String uid) =>
+      _uid == uid && _profileLoaded && _mealsLoaded && _workoutsLoaded;
+
+  /// A read stream failed (for example permission denied). The gate shows
+  /// an error with a sign-out action instead of waiting forever.
+  Object? get loadError => _loadError;
+
+  /// Last failed write. The next snapshot already reverted the screen.
+  Object? get writeError => _writeError;
+
+  // -------------------------------------------------------------- reading
+
+  void _onAuthChanged() {
+    final next = _session.uid;
+    if (next == _uid) return;
+    final previous = _uid;
+    _cancelSubscriptions();
+    _uid = next;
+    _profileLoaded = _mealsLoaded = _workoutsLoaded = false;
+    _loadError = null;
+
+    if (next == null) {
+      if (previous != null) _state.unbindAccount();
+    } else {
+      _state.bindAccount(next, this);
+      _listen(next);
+    }
+    notifyListeners();
+  }
+
+  void _listen(String uid) {
+    final generation = _generation;
+    bool current() => generation == _generation && uid == _uid;
+
+    void failed(Object error, StackTrace stackTrace) {
+      if (!current()) return;
+      _loadError = error;
+      notifyListeners();
+    }
+
+    _subscriptions
+      ..add(
+        _repository.watchProfile(uid).listen((profile) {
+          if (!current()) return;
+          _state.applyRemoteProfile(profile);
+          if (_profileLoaded) return;
+          _profileLoaded = true;
+          notifyListeners();
+        }, onError: failed),
+      )
+      ..add(
+        _repository.watchMeals(uid).listen((meals) {
+          if (!current()) return;
+          _state.applyRemoteMeals(meals);
+          if (_mealsLoaded) return;
+          _mealsLoaded = true;
+          notifyListeners();
+        }, onError: failed),
+      )
+      ..add(
+        _repository.watchWorkouts(uid).listen((workouts) {
+          if (!current()) return;
+          _state.applyRemoteWorkouts(workouts);
+          if (_workoutsLoaded) return;
+          _workoutsLoaded = true;
+          notifyListeners();
+        }, onError: failed),
+      );
+  }
+
+  void _cancelSubscriptions() {
+    // Bumping the generation drops any event already queued for the old uid.
+    _generation++;
+    for (final subscription in _subscriptions) {
+      subscription.cancel();
+    }
+    _subscriptions.clear();
+  }
+
+  // -------------------------------------------------------------- writing
+
+  @override
+  void saveMeal(MealEntry entry, {required bool isNew}) =>
+      _write((uid) => _repository.saveMeal(uid, entry, isNew: isNew));
+
+  @override
+  void saveWorkout(WorkoutEntry entry, {required bool isNew}) =>
+      _write((uid) => _repository.saveWorkout(uid, entry, isNew: isNew));
+
+  @override
+  void deleteMeal(String id) =>
+      _write((uid) => _repository.deleteMeal(uid, id));
+
+  @override
+  void deleteWorkout(String id) =>
+      _write((uid) => _repository.deleteWorkout(uid, id));
+
+  @override
+  void signOut() => unawaited(_run(_session.signOut));
+
+  void _write(Future<void> Function(String uid) operation) {
+    final uid = _uid;
+    if (uid == null) return;
+    unawaited(_run(() => operation(uid)));
+  }
+
+  Future<void> _run(Future<void> Function() operation) async {
+    try {
+      await operation();
+    } catch (error) {
+      if (_disposed) return;
+      _writeError = error;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _session.removeListener(_onAuthChanged);
+    _cancelSubscriptions();
+    super.dispose();
+  }
+}

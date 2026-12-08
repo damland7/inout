@@ -1,0 +1,322 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:inout_app/app/inout_app.dart';
+import 'package:inout_app/app/inout_root.dart';
+import 'package:inout_app/data/account_sync.dart';
+import 'package:inout_app/data/auth_session.dart';
+import 'package:inout_app/data/firestore_schema.dart';
+import 'package:inout_app/features/account/account_routes.dart';
+import 'package:inout_app/features/account/login_screen.dart';
+import 'package:inout_app/features/food_workout_appearance_routes.dart';
+import 'package:inout_app/features/home/home_screen.dart';
+import 'package:inout_app/features/home_meal_routes.dart';
+import 'package:inout_app/shared/app_services.dart';
+import 'package:inout_app/shared/app_state.dart';
+import 'package:inout_app/shared/models.dart';
+import 'package:inout_app/shared/theme/app_theme.dart';
+
+import 'support/fake_backend.dart';
+
+final _today = DateTime(2026, 12, 8);
+
+MealEntry _meal(String id, String food, {double kcal = 300}) => MealEntry(
+  id: id,
+  foodName: food,
+  kcalPerServing: kcal,
+  servings: 1,
+  mealType: MealType.breakfast,
+  date: _today,
+);
+
+WorkoutEntry _workout(String id) => WorkoutEntry(
+  id: id,
+  activity: 'Running',
+  minutes: 30,
+  kcalBurned: 250,
+  date: _today,
+);
+
+AccountProfile _profile(String name) => AccountProfile(
+  name: name,
+  email: '${name.toLowerCase()}@example.com',
+  dailyGoalKcal: 2100,
+  createdAt: _today,
+);
+
+const _splash = ValueKey('session-splash');
+
+/// Lets stream events reach the session, then draws the result. The splash
+/// spinner never settles, so this does not use pumpAndSettle.
+Future<void> _flush(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump();
+}
+
+/// Delivers stream events in plain (non-widget) tests.
+Future<void> _drain() async {
+  await Future<void>.delayed(Duration.zero);
+  await Future<void>.delayed(Duration.zero);
+}
+
+class _Harness {
+  _Harness()
+    : state = InOutState(clock: () => _today, seedDemoData: false),
+      auth = FakeAuthGateway(),
+      data = FakeUserData();
+
+  final InOutState state;
+  final FakeAuthGateway auth;
+  final FakeUserData data;
+
+  Future<void> pump(WidgetTester tester) async {
+    final services = createAppServices(state: state);
+    await tester.pumpWidget(
+      InOutRoot(
+        services: services,
+        auth: auth,
+        userData: data,
+        themeBuilder: buildAppTheme,
+        appBuilder: (key, initialRoute) => InOutApp(
+          key: key,
+          services: services,
+          initialRoute: initialRoute,
+          themeBuilder: buildAppTheme,
+          homeBuilder: (_) => const HomeScreen(),
+          featureRoutes: {
+            ...accountRoutes,
+            ...foodWorkoutAppearanceRoutes,
+            ...homeMealRoutes,
+          },
+        ),
+      ),
+    );
+  }
+}
+
+void main() {
+  group('H1 auth gate (controlled fake session)', () {
+    testWidgets('cold start shows no protected screen until the session is '
+        'known, then Log In when signed out', (tester) async {
+      final h = _Harness();
+      await h.pump(tester);
+      await tester.pump();
+
+      expect(find.byKey(_splash), findsOneWidget);
+      expect(find.text('Checking your session…'), findsOneWidget);
+      expect(find.byType(InOutApp), findsNothing);
+      expect(find.byType(HomeScreen), findsNothing);
+      expect(find.byType(LoginScreen), findsNothing);
+
+      h.auth.emit(null);
+      await _flush(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(_splash), findsNothing);
+      expect(find.byKey(const ValueKey('session-signed-out')), findsOneWidget);
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.byType(HomeScreen), findsNothing);
+      expect(h.state.loggedIn, isFalse);
+    });
+
+    testWidgets('account A -> B cancels A\'s streams and Home waits for B\'s '
+        'data', (tester) async {
+      final h = _Harness();
+      await h.pump(tester);
+
+      // A signs in: splash until A's profile, meals and workouts arrive.
+      h.auth.emit('A');
+      await _flush(tester);
+      expect(find.text('Loading your data…'), findsOneWidget);
+      expect(find.byType(HomeScreen), findsNothing);
+      expect(h.data.isListening('A'), isTrue);
+
+      h.data.emitAll(
+        'A',
+        profile: _profile('Ayse'),
+        meals: [_meal('meal-a', 'Oats of A')],
+        workouts: [_workout('workout-a')],
+      );
+      await _flush(tester);
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.text('Oats of A'), findsWidgets);
+      expect(h.state.profile.name, 'Ayse');
+
+      // Switch to B: A's streams stop, nothing of A stays on screen.
+      h.auth.emit('B');
+      await _flush(tester);
+      expect(h.data.isListening('A'), isFalse);
+      expect(h.data.isListening('B'), isTrue);
+      expect(find.byKey(_splash), findsOneWidget);
+      expect(find.byType(HomeScreen), findsNothing);
+      expect(find.text('Oats of A'), findsNothing);
+      expect(h.state.accountUid, 'B');
+      expect(h.state.meals, isEmpty);
+      expect(h.state.profile.name, isEmpty);
+
+      // A late snapshot for A is ignored.
+      h.data.emitMeals('A', [_meal('meal-a2', 'Late A')]);
+      await _flush(tester);
+      expect(h.state.meals, isEmpty);
+
+      // Only part of B's data: still waiting.
+      h.data.emitMeals('B', [_meal('meal-b', 'Toast of B')]);
+      await _flush(tester);
+      expect(find.byKey(_splash), findsOneWidget);
+      expect(find.byType(HomeScreen), findsNothing);
+
+      h.data
+        ..emitProfile('B', _profile('Berk'))
+        ..emitWorkouts('B', const []);
+      await _flush(tester);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('session-B')), findsOneWidget);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.text('Toast of B'), findsWidgets);
+      expect(find.text('Oats of A'), findsNothing);
+      expect(find.text('Late A'), findsNothing);
+      expect(h.state.profile.name, 'Berk');
+    });
+
+    testWidgets('logging out signs out of the backend and returns to Log In', (
+      tester,
+    ) async {
+      final h = _Harness();
+      await h.pump(tester);
+      h.auth.emit('A');
+      await _flush(tester);
+      h.data.emitAll('A', meals: [_meal('meal-a', 'Oats of A')]);
+      await _flush(tester);
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+
+      h.state.logOut();
+      await _flush(tester);
+      await tester.pumpAndSettle();
+
+      expect(h.auth.signOutCalls, 1);
+      expect(h.data.isListening('A'), isFalse);
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.byType(HomeScreen), findsNothing);
+      expect(h.state.loggedIn, isFalse);
+      expect(h.state.accountUid, isNull);
+      expect(h.state.meals, isEmpty);
+    });
+
+    testWidgets('a failing read shows a notice with Sign out, not Home', (
+      tester,
+    ) async {
+      final h = _Harness();
+      await h.pump(tester);
+      h.auth.emit('A');
+      await _flush(tester);
+
+      h.data.failMeals('A', StateError('permission-denied'));
+      await _flush(tester);
+      expect(find.byType(HomeScreen), findsNothing);
+      expect(find.text('Sign out'), findsOneWidget);
+
+      await tester.tap(find.text('Sign out'));
+      await _flush(tester);
+      await tester.pumpAndSettle();
+      expect(h.auth.signOutCalls, 1);
+      expect(find.byType(LoginScreen), findsOneWidget);
+    });
+  });
+
+  group('H1 AuthSession and AccountSync', () {
+    test('AuthSession separates loading, signed out and signed in', () async {
+      final auth = FakeAuthGateway();
+      final session = AuthSession(auth);
+      final seen = <AuthState>[];
+      session.addListener(() => seen.add(session.state));
+
+      expect(session.state, isA<AuthLoading>());
+      expect(session.uid, isNull);
+
+      auth.emit('A');
+      await _drain();
+      expect(session.state, const SignedIn('A'));
+      expect(session.uid, 'A');
+
+      auth.emit('A'); // same account again: no extra notification
+      auth.emit(null);
+      await _drain();
+      expect(session.state, isA<SignedOut>());
+      expect(seen, [const SignedIn('A'), const SignedOut()]);
+      session.dispose();
+    });
+
+    test('writes go to users/{uid} of the account that is bound now', () async {
+      final auth = FakeAuthGateway();
+      final data = FakeUserData();
+      final state = InOutState(clock: () => _today, seedDemoData: false);
+      final session = AuthSession(auth);
+      final sync = AccountSync(
+        session: session,
+        repository: data,
+        state: state,
+      );
+
+      auth.emit('A');
+      await _drain();
+      expect(sync.boundUid, 'A');
+
+      state
+        ..saveMeal(_meal('m1', 'Soup'))
+        ..saveMeal(_meal('m1', 'Soup', kcal: 350))
+        ..removeEntry('m1')
+        ..saveWorkout(_workout('w1'))
+        ..removeEntry('w1');
+      await _drain();
+
+      auth.emit('B');
+      await _drain();
+      state.saveMeal(_meal('m2', 'Rice'));
+      await _drain();
+
+      expect(data.writes, [
+        'saveMeal A m1 new',
+        'saveMeal A m1 edit',
+        'deleteMeal A m1',
+        'saveWorkout A w1 new',
+        'deleteWorkout A w1',
+        'saveMeal B m2 new',
+      ]);
+
+      sync.dispose();
+      session.dispose();
+    });
+
+    test('a signed-out backend leaves a demo session alone and never '
+        'writes', () async {
+      final auth = FakeAuthGateway();
+      final data = FakeUserData();
+      final state = InOutState(clock: () => _today, seedDemoData: false);
+      final session = AuthSession(auth);
+      final sync = AccountSync(
+        session: session,
+        repository: data,
+        state: state,
+      );
+
+      auth.emit(null);
+      await _drain();
+      state
+        ..logIn()
+        ..saveMeal(_meal('m1', 'Soup'));
+      auth.emit(null);
+      await _drain();
+
+      expect(state.loggedIn, isTrue);
+      expect(state.meals, hasLength(1));
+      expect(state.accountUid, isNull);
+      state.removeEntry('m1');
+      await _drain();
+      expect(data.writes, isEmpty);
+
+      sync.dispose();
+      session.dispose();
+    });
+  });
+}

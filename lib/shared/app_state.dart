@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../data/account_binding.dart';
+import '../data/firestore_schema.dart';
 import 'contracts.dart';
 import 'formatters.dart';
 import 'models.dart';
@@ -10,7 +12,12 @@ import 'placeholder_data.dart';
 /// Every screen reads this through `AppScope.of(context).state` and rebuilds
 /// when it calls [notifyListeners]. Data lives in memory and starts from
 /// [PlaceholderData]; Firebase replaces it in Step 3.
-class InOutState extends AppState {
+///
+/// Step 3 (H1): while a Firebase account is bound through [bindAccount],
+/// meals, workouts and the profile come from `users/{uid}` and every change
+/// is also sent to the [AccountBackend]. Without a bound account (demo,
+/// previews, tests) the state works in memory exactly as before.
+class InOutState extends AppState implements AccountBoundState {
   InOutState({
     DateTime Function()? clock,
     bool loggedIn = false,
@@ -39,6 +46,8 @@ class InOutState extends AppState {
   bool _loggedIn = false;
   final List<MealEntry> _meals = [];
   final List<WorkoutEntry> _workouts = [];
+  String? _accountUid;
+  AccountBackend? _backend;
 
   // ---------------------------------------------------------------- reading
 
@@ -62,6 +71,9 @@ class InOutState extends AppState {
 
   @override
   bool get loggedIn => _loggedIn;
+
+  /// uid of the bound Firebase account, or null for demo/in-memory sessions.
+  String? get accountUid => _accountUid;
 
   /// Meals logged on [date], in the order they were added.
   List<MealEntry> mealsOn(DateTime date) {
@@ -122,25 +134,33 @@ class InOutState extends AppState {
   /// Adds a new meal, or replaces the meal with the same id (edit).
   @override
   void saveMeal(MealEntry entry) {
-    _upsert(_meals, entry, (m) => m.id == entry.id);
+    final isNew = _upsert(_meals, entry, (m) => m.id == entry.id);
     notifyListeners();
+    _backend?.saveMeal(entry, isNew: isNew);
   }
 
   /// Adds a new workout, or replaces the workout with the same id (edit).
   @override
   void saveWorkout(WorkoutEntry entry) {
-    _upsert(_workouts, entry, (w) => w.id == entry.id);
+    final isNew = _upsert(_workouts, entry, (w) => w.id == entry.id);
     notifyListeners();
+    _backend?.saveWorkout(entry, isNew: isNew);
   }
 
   /// Removes the meal or workout with [id]. Keep the removed entry if you
   /// want to offer UNDO, then call [restoreMeal] or [restoreWorkout].
   @override
   void removeEntry(String id) {
-    final before = _meals.length + _workouts.length;
+    final mealsBefore = _meals.length;
+    final workoutsBefore = _workouts.length;
     _meals.removeWhere((m) => m.id == id);
     _workouts.removeWhere((w) => w.id == id);
-    if (_meals.length + _workouts.length != before) notifyListeners();
+    final removedMeal = _meals.length != mealsBefore;
+    final removedWorkout = _workouts.length != workoutsBefore;
+    if (!removedMeal && !removedWorkout) return;
+    notifyListeners();
+    if (removedMeal) _backend?.deleteMeal(id);
+    if (removedWorkout) _backend?.deleteWorkout(id);
   }
 
   /// Puts a deleted meal back. Restoring twice never creates a duplicate.
@@ -185,16 +205,62 @@ class InOutState extends AppState {
   }
 
   /// Clears the account and its entries. Theme and accent stay, because
-  /// they are a setting of the phone, not of the account.
+  /// they are a setting of the phone, not of the account. With a bound
+  /// Firebase account this also signs out of Firebase.
   @override
   void logOut() {
-    _meals.clear();
-    _workouts.clear();
-    _profile = _signedOutProfile(_profile.themeMode, _profile.accentColor);
-    _loggedIn = false;
-    _activeTab = MainTab.home;
-    _selectedDate = today;
+    final backend = _backend;
+    _clearSession();
+    backend?.signOut();
+  }
+
+  // ------------------------------------------------- Firebase account (H1)
+
+  @override
+  void bindAccount(String uid, AccountBackend backend) {
+    _clearSession(notify: false);
+    _accountUid = uid;
+    _backend = backend;
+    _loggedIn = true;
     notifyListeners();
+  }
+
+  @override
+  void applyRemoteProfile(AccountProfile? profile) {
+    if (_backend == null) return;
+    _profile = UserProfile(
+      name: profile?.name ?? '',
+      email: profile?.email ?? '',
+      dailyGoalKcal: profile?.dailyGoalKcal ?? PlaceholderData.defaultGoalKcal,
+      createdAt: profile?.createdAt ?? today,
+      themeMode: _profile.themeMode,
+      accentColor: _profile.accentColor,
+    );
+    notifyListeners();
+  }
+
+  @override
+  void applyRemoteMeals(List<MealEntry> meals) {
+    if (_backend == null) return;
+    _meals
+      ..clear()
+      ..addAll(meals);
+    notifyListeners();
+  }
+
+  @override
+  void applyRemoteWorkouts(List<WorkoutEntry> workouts) {
+    if (_backend == null) return;
+    _workouts
+      ..clear()
+      ..addAll(workouts);
+    notifyListeners();
+  }
+
+  @override
+  void unbindAccount() {
+    if (_backend == null && _accountUid == null) return;
+    _clearSession();
   }
 
   // ---------------------------------------------------------------- helpers
@@ -219,6 +285,18 @@ class InOutState extends AppState {
     _loggedIn = true;
   }
 
+  void _clearSession({bool notify = true}) {
+    _meals.clear();
+    _workouts.clear();
+    _profile = _signedOutProfile(_profile.themeMode, _profile.accentColor);
+    _loggedIn = false;
+    _accountUid = null;
+    _backend = null;
+    _activeTab = MainTab.home;
+    _selectedDate = today;
+    if (notify) notifyListeners();
+  }
+
   UserProfile _signedOutProfile(ThemeMode mode, Color accent) => UserProfile(
     name: '',
     email: '',
@@ -228,12 +306,14 @@ class InOutState extends AppState {
     accentColor: accent,
   );
 
-  static void _upsert<T>(List<T> list, T entry, bool Function(T) sameId) {
+  /// Returns true when [entry] was added, false when it replaced one.
+  static bool _upsert<T>(List<T> list, T entry, bool Function(T) sameId) {
     final index = list.indexWhere(sameId);
     if (index == -1) {
       list.add(entry);
-    } else {
-      list[index] = entry;
+      return true;
     }
+    list[index] = entry;
+    return false;
   }
 }
