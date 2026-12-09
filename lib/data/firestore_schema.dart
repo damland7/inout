@@ -1,4 +1,5 @@
 import '../shared/models.dart';
+import '../shared/validators.dart';
 import '../shared/placeholder_data.dart';
 
 /// The shared Firestore contract for every signed-in account.
@@ -125,6 +126,18 @@ abstract final class FirestoreCodec {
     ProfileFields.createdDay: dayKey(profile.createdAt),
   };
 
+  static Map<String, Object?> profileEdit(String name, int dailyGoalKcal) {
+    const validators = InOutValidators();
+    if (validators.fullName(name) != null ||
+        validators.dailyGoal(dailyGoalKcal.toString()) != null) {
+      throw ArgumentError('Invalid profile name or daily goal');
+    }
+    return {
+      ProfileFields.name: name.trim(),
+      ProfileFields.dailyGoalKcal: dailyGoalKcal,
+    };
+  }
+
   static AccountProfile? profileFromFirestore(
     Map<String, Object?> data, {
     required DateTime fallbackCreatedAt,
@@ -133,7 +146,14 @@ abstract final class FirestoreCodec {
     final email = data[ProfileFields.email];
     final goal = data[ProfileFields.dailyGoalKcal];
     if (name is! String || email is! String) return null;
-    if (goal != null && goal is! num) return null;
+    if (goal != null &&
+        (goal is! num ||
+            !goal.isFinite ||
+            goal < InOutValidators.minGoal ||
+            goal > InOutValidators.maxGoal ||
+            goal != goal.truncate())) {
+      return null;
+    }
     return AccountProfile(
       name: name,
       email: email,

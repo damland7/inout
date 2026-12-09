@@ -34,6 +34,27 @@ class FirestoreUserDataRepository implements UserDataRepository {
       });
 
   @override
+  Future<void> createProfileIfAbsent(String uid, AccountProfile profile) async {
+    final fields = FirestoreCodec.profileToFirestore(profile);
+    fields.addAll(
+      FirestoreCodec.profileEdit(profile.name, profile.dailyGoalKcal),
+    );
+    final ref = _user(uid);
+    await _db.runTransaction((tx) async {
+      if (!(await tx.get(ref)).exists) tx.set(ref, fields);
+    });
+  }
+
+  @override
+  Future<void> updateProfile(
+    String uid, {
+    required String name,
+    required int dailyGoalKcal,
+  }) async {
+    await _user(uid).update(FirestoreCodec.profileEdit(name, dailyGoalKcal));
+  }
+
+  @override
   Stream<List<MealEntry>> watchMeals(String uid) => _meals(uid).snapshots().map(
     (snapshot) => FirestoreCodec.mealsFromDocs(
       snapshot.docs.map((doc) => (doc.id, doc.data())),

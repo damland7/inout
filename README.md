@@ -96,3 +96,20 @@ Teammates branch from the coordinator's published starting commit after its remo
 [docs/submission_checklist.md](docs/submission_checklist.md) tracks the final group deliverable.
 The final PDF is prepared after the three teammates' screens, chart/theme/assets and shared implementations are integrated.
 Follow the syllabus's contribution and AI-use rules; every member must understand and explain submitted work.
+
+### Step 3 profile handoff (B1)
+
+Use the signed-in Firebase UID from AuthSession as the document ID under
+`users/{uid}`. H2 initializes the profile once the user supplies a valid goal.
+B2 observes the same typed stream as H1 and edits only the name and daily goal.
+
+```dart
+await repository.createProfileIfAbsent(uid, initialProfile); // H2, safe to retry
+final profileChanges = repository.watchProfile(uid); // Stream<AccountProfile?>
+await repository.updateProfile(uid, name: 'Ada K', dailyGoalKcal: 1900); // B2
+```
+
+The document stores name and email as strings, dailyGoalKcal as an integer
+(1200–5000), and the model's createdAt as createdDay (local yyyy-MM-dd).
+An edit requires an existing document and preserves email, creation day and
+any other fields. Theme and accent remain device preferences.
