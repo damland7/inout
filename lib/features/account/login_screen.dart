@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_routes.dart';
+import '../../data/account_service.dart';
 import '../../shared/contracts.dart';
 import '../../shared/widgets/form_widgets.dart';
+import 'account_feedback.dart';
 import 'account_layout.dart';
 
-/// S01 Login. UI-only in Step 2.2: any valid email and password open the
-/// demo account. Firebase Authentication is added in Step 3.
+/// S01 Login. Signs in through [AccountService] (Firebase Auth in the app,
+/// the demo account in previews). A wrong password or a connection problem
+/// is shown in the form; the button is locked while the request runs.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -14,12 +17,16 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends State<LoginScreen>
+    with AccountFailureState<LoginScreen> {
   final _form = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _submitted = false;
   bool _loading = false;
+
+  @override
+  List<TextEditingController> get sentFields => [_email, _password];
 
   @override
   void dispose() {
@@ -28,15 +35,30 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _logIn() {
+  Future<void> _logIn() async {
     if (_loading) return;
-    setState(() => _submitted = true);
+    setState(() {
+      _submitted = true;
+      failure = null;
+    });
     if (!_form.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
     setState(() => _loading = true);
-    AppScope.of(context).state.logIn();
-    // Home becomes the only route, so Back never returns to Login.
-    AppRoutes.openHome(context);
+    final service = accountServiceOf(context);
+    final result = await service.logIn(
+      email: _email.text,
+      password: _password.text,
+    );
+    if (!mounted) return;
+    if (result != null) {
+      _loading = false;
+      showFailure(result);
+      return;
+    }
+    // With a backend the auth gate replaces this navigator with Home, so the
+    // spinner stays until then. Either way Home becomes the only route and
+    // Back never returns to Login.
+    if (!service.sessionDriven) AppRoutes.openHome(context);
   }
 
   void _forgotPassword() => Navigator.pushNamed(
@@ -86,6 +108,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     hintText: 'name@example.com',
                     controller: _email,
                     validator: validators.email,
+                    errorText: fieldError(failure, AccountField.email),
                     keyboardType: TextInputType.emailAddress,
                     textInputAction: TextInputAction.next,
                     autofillHints: const [AutofillHints.email],
@@ -96,6 +119,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     label: 'Password',
                     controller: _password,
                     validator: validators.loginPassword,
+                    errorText: fieldError(failure, AccountField.password),
                     isPassword: true,
                     textInputAction: TextInputAction.done,
                     autofillHints: const [AutofillHints.password],
@@ -113,6 +137,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
           const SizedBox(height: 8),
+          AccountFormError(failure),
           AppButton(label: 'Log In', loading: _loading, onPressed: _logIn),
           const SizedBox(height: 24),
           AccountLinkRow(

@@ -185,7 +185,11 @@ void main() {
       await h.pump(tester);
       h.auth.emit('A');
       await _flush(tester);
-      h.data.emitAll('A', meals: [_meal('meal-a', 'Oats of A')]);
+      h.data.emitAll(
+        'A',
+        profile: _profile('Ayse'),
+        meals: [_meal('meal-a', 'Oats of A')],
+      );
       await _flush(tester);
       await tester.pumpAndSettle();
       expect(find.byType(HomeScreen), findsOneWidget);

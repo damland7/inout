@@ -15,7 +15,9 @@ typedef SessionAppBuilder = Widget Function(Key key, String initialRoute);
 /// * loading: [SessionSplash], no protected screen;
 /// * signed out: the app at Log In;
 /// * signed in: [SessionSplash] until that uid's data has arrived, then the
-///   app at Home. An account switch A → B goes back to the splash first.
+///   app at Home. An account switch A → B goes back to the splash first;
+/// * signed in without `users/{uid}`: goal setup (S04) was never finished,
+///   so the app opens there, also after a restart (H2).
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key, required this.appBuilder, this.themeBuilder});
 
@@ -57,6 +59,10 @@ class AuthGate extends StatelessWidget {
       ),
       SignedIn(:final uid) when !sync.isReadyFor(uid) => splash(
         'Loading your data…',
+      ),
+      SignedIn(:final uid) when !sync.hasProfileFor(uid) => appBuilder(
+        ValueKey('session-$uid-setup'),
+        AppRoutes.goalSetup,
       ),
       SignedIn(:final uid) => appBuilder(
         ValueKey('session-$uid'),

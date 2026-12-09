@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/app_routes.dart';
+import '../../data/account_service.dart';
 import '../../shared/contracts.dart';
 import '../../shared/widgets/form_widgets.dart';
+import 'account_feedback.dart';
 import 'account_layout.dart';
 
 /// S04 Goal Setup (step 2 of 2). Asks for the daily calorie goal right after
-/// Sign Up. There is no back arrow: the account already exists.
+/// Sign Up. There is no back arrow: the account already exists. Saving the
+/// goal creates `users/{uid}`; until then the app reopens here after a
+/// restart.
 class GoalSetupScreen extends StatefulWidget {
   const GoalSetupScreen({super.key});
 
@@ -22,6 +26,7 @@ class _GoalSetupScreenState extends State<GoalSetupScreen> {
   final _goal = TextEditingController(text: '2000');
   bool _submitted = false;
   bool _saving = false;
+  AccountFailure? _failure;
 
   @override
   void initState() {
@@ -40,17 +45,29 @@ class _GoalSetupScreenState extends State<GoalSetupScreen> {
     super.dispose();
   }
 
-  void _start() {
+  Future<void> _start() async {
     if (_saving) return;
-    setState(() => _submitted = true);
+    setState(() {
+      _submitted = true;
+      _failure = null;
+    });
     if (!_form.currentState!.validate()) return;
     final goal = int.tryParse(_goal.text.trim());
     if (goal == null) return;
     FocusScope.of(context).unfocus();
     setState(() => _saving = true);
-    final state = AppScope.of(context).state;
-    state.updateProfile(name: state.profile.name, dailyGoalKcal: goal);
-    AppRoutes.openHome(context);
+    final service = accountServiceOf(context);
+    final failure = await service.completeGoalSetup(goal);
+    if (!mounted) return;
+    if (failure != null) {
+      setState(() {
+        _saving = false;
+        _failure = failure;
+      });
+      return;
+    }
+    // With a backend the new profile reaches the auth gate, which opens Home.
+    if (!service.sessionDriven) AppRoutes.openHome(context);
   }
 
   static String _thousands(int value) => value >= 1000
@@ -144,6 +161,7 @@ class _GoalSetupScreenState extends State<GoalSetupScreen> {
               ),
             ),
             const SizedBox(height: 32),
+            AccountFormError(_failure),
             AppButton(
               label: 'Start Tracking',
               loading: _saving,

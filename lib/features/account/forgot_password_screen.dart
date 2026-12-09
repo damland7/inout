@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_routes.dart';
+import '../../data/account_service.dart';
 import '../../shared/contracts.dart';
 import '../../shared/widgets/form_widgets.dart';
+import 'account_feedback.dart';
 import 'account_layout.dart';
 
-/// S03 Forgot Password. UI-only in Step 2.2: no email is actually sent until
-/// Firebase Authentication is added in Step 3. The dialog never says whether
-/// the email belongs to an account.
+/// S03 Forgot Password. Sends the reset link through [AccountService]
+/// (Firebase Auth in the app). The dialog never says whether the email
+/// belongs to an account; only input and connection errors are shown.
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
 
@@ -15,12 +17,16 @@ class ForgotPasswordScreen extends StatefulWidget {
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
 }
 
-class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
+class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
+    with AccountFailureState<ForgotPasswordScreen> {
   final _form = GlobalKey<FormState>();
   final _email = TextEditingController();
   bool _initialized = false;
   bool _submitted = false;
   bool _sending = false;
+
+  @override
+  List<TextEditingController> get sentFields => [_email];
 
   @override
   void didChangeDependencies() {
@@ -40,11 +46,21 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   Future<void> _send() async {
     if (_sending) return;
-    setState(() => _submitted = true);
+    setState(() {
+      _submitted = true;
+      failure = null;
+    });
     if (!_form.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
     setState(() => _sending = true);
     final email = _email.text.trim();
+    final result = await accountServiceOf(context).sendPasswordReset(email);
+    if (!mounted) return;
+    if (result != null) {
+      _sending = false;
+      showFailure(result);
+      return;
+    }
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -114,6 +130,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               hintText: 'name@example.com',
               controller: _email,
               validator: validators.email,
+              errorText: fieldError(failure, AccountField.email),
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.done,
               autofillHints: const [AutofillHints.email],
@@ -121,6 +138,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             ),
           ),
           const SizedBox(height: 24),
+          AccountFormError(failure),
           AppButton(
             label: 'Send Reset Link',
             loading: _sending,

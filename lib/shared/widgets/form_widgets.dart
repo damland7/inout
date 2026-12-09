@@ -23,6 +23,7 @@ class AppTextField extends StatefulWidget {
     this.autofillHints,
     this.inputFormatters,
     this.onFieldSubmitted,
+    this.errorText,
   });
 
   final String label;
@@ -41,6 +42,10 @@ class AppTextField extends StatefulWidget {
   final List<TextInputFormatter>? inputFormatters;
   final ValueChanged<String>? onFieldSubmitted;
 
+  /// Error from outside the validator (for example "Email or password is
+  /// incorrect." from the server). Shown instead of the validator's message.
+  final String? errorText;
+
   @override
   State<AppTextField> createState() => _AppTextFieldState();
 }
@@ -56,7 +61,9 @@ class _AppTextFieldState extends State<AppTextField> {
       validator: widget.validator,
       enabled: widget.enabled,
       readOnly: widget.readOnly,
-      keyboardType: password ? TextInputType.visiblePassword : widget.keyboardType,
+      keyboardType: password
+          ? TextInputType.visiblePassword
+          : widget.keyboardType,
       textInputAction: widget.textInputAction,
       textCapitalization: widget.textCapitalization,
       obscureText: password && _hidden,
@@ -65,6 +72,7 @@ class _AppTextFieldState extends State<AppTextField> {
       autofillHints: widget.autofillHints,
       inputFormatters: widget.inputFormatters,
       onFieldSubmitted: widget.onFieldSubmitted,
+      forceErrorText: widget.errorText,
       decoration: InputDecoration(
         labelText: widget.label,
         hintText: widget.hintText,

@@ -32,6 +32,7 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
   String? _uid;
   int _generation = 0;
   bool _profileLoaded = false;
+  bool _hasProfile = false;
   bool _mealsLoaded = false;
   bool _workoutsLoaded = false;
   Object? _loadError;
@@ -44,6 +45,10 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
   /// True once [uid]'s profile, meals and workouts have all arrived.
   bool isReadyFor(String uid) =>
       _uid == uid && _profileLoaded && _mealsLoaded && _workoutsLoaded;
+
+  /// True once [uid]'s data is ready and `users/{uid}` exists. A signed-in
+  /// account without it has not finished goal setup (S04) yet.
+  bool hasProfileFor(String uid) => isReadyFor(uid) && _hasProfile;
 
   /// A read stream failed (for example permission denied). The gate shows
   /// an error with a sign-out action instead of waiting forever.
@@ -60,7 +65,7 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
     final previous = _uid;
     _cancelSubscriptions();
     _uid = next;
-    _profileLoaded = _mealsLoaded = _workoutsLoaded = false;
+    _profileLoaded = _mealsLoaded = _workoutsLoaded = _hasProfile = false;
     _loadError = null;
 
     if (next == null) {
@@ -87,7 +92,9 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
         _repository.watchProfile(uid).listen((profile) {
           if (!current()) return;
           _state.applyRemoteProfile(profile);
-          if (_profileLoaded) return;
+          final hadProfile = _hasProfile;
+          _hasProfile = profile != null;
+          if (_profileLoaded && hadProfile == _hasProfile) return;
           _profileLoaded = true;
           notifyListeners();
         }, onError: failed),
