@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_routes.dart';
+import '../../data/account_service.dart';
 import '../../shared/contracts.dart';
 import '../../shared/widgets/form_widgets.dart';
+import 'account_feedback.dart';
 import 'account_layout.dart';
 
-/// S02 Sign Up (step 1 of 2). UI-only: the account is created in memory and
-/// the password is never stored. The daily goal is asked on S04.
+/// S02 Sign Up (step 1 of 2). Creates the account through [AccountService]
+/// (Firebase Auth in the app); the password is never stored by the app. The
+/// daily goal is asked on S04, which also creates the profile document.
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
 
@@ -14,7 +17,8 @@ class SignUpScreen extends StatefulWidget {
   State<SignUpScreen> createState() => _SignUpScreenState();
 }
 
-class _SignUpScreenState extends State<SignUpScreen> {
+class _SignUpScreenState extends State<SignUpScreen>
+    with AccountFailureState<SignUpScreen> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _email = TextEditingController();
@@ -22,6 +26,14 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _confirm = TextEditingController();
   bool _submitted = false;
   bool _loading = false;
+
+  @override
+  List<TextEditingController> get sentFields => [
+    _name,
+    _email,
+    _password,
+    _confirm,
+  ];
 
   @override
   void dispose() {
@@ -32,17 +44,30 @@ class _SignUpScreenState extends State<SignUpScreen> {
     super.dispose();
   }
 
-  void _createAccount() {
+  Future<void> _createAccount() async {
     if (_loading) return;
-    setState(() => _submitted = true);
+    setState(() {
+      _submitted = true;
+      failure = null;
+    });
     if (!_form.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
     setState(() => _loading = true);
-    AppScope.of(context).state.registerProfile(
+    final service = accountServiceOf(context);
+    final result = await service.signUp(
       name: _name.text,
       email: _email.text,
+      password: _password.text,
     );
-    // The account exists now, so S04 has no way back to the sign-up forms.
+    if (!mounted) return;
+    if (result != null) {
+      _loading = false;
+      showFailure(result);
+      return;
+    }
+    // With a backend the auth gate opens S04 in a new navigator. Either way
+    // the account exists now, so S04 has no way back to the sign-up forms.
+    if (service.sessionDriven) return;
     Navigator.pushNamedAndRemoveUntil(
       context,
       AppRoutes.goalSetup,
@@ -92,6 +117,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     hintText: 'name@example.com',
                     controller: _email,
                     validator: validators.email,
+                    errorText: fieldError(failure, AccountField.email),
                     keyboardType: TextInputType.emailAddress,
                     textInputAction: TextInputAction.next,
                     autofillHints: const [AutofillHints.email],
@@ -103,6 +129,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     helperText: 'At least 6 characters',
                     controller: _password,
                     validator: validators.signUpPassword,
+                    errorText: fieldError(failure, AccountField.password),
                     isPassword: true,
                     textInputAction: TextInputAction.next,
                     autofillHints: const [AutofillHints.newPassword],
@@ -123,6 +150,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             ),
           ),
           const SizedBox(height: 24),
+          AccountFormError(failure),
           AppButton(
             label: 'Create Account',
             loading: _loading,

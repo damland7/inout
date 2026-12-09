@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/account_binding.dart';
+import '../data/account_service.dart';
 import '../data/account_sync.dart';
 import '../data/auth_gateway.dart';
 import '../data/auth_session.dart';
@@ -19,7 +20,9 @@ import 'auth_gate.dart';
 /// * `AppState` (the same object screens read through `AppScope`);
 /// * `AuthSession`: loading / signed out / signed in (uid);
 /// * `AccountSync`: binds `users/{uid}` to the state and tells the gate when
-///   the account's data is ready.
+///   the account's data is ready;
+/// * `AccountService`: sign up, log in, password reset and first goal for the
+///   account screens (H2).
 class InOutRoot extends StatelessWidget {
   const InOutRoot({
     super.key,
@@ -55,6 +58,9 @@ class InOutRoot extends StatelessWidget {
         ChangeNotifierProvider<AuthSession>(
           lazy: false,
           create: (_) => AuthSession(auth),
+        ),
+        Provider<AccountService>(
+          create: (_) => SessionAccountService(auth: auth, profiles: userData),
         ),
         ChangeNotifierProvider<AccountSync>(
           lazy: false,

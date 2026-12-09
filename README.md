@@ -48,6 +48,10 @@ No Firebase, real authentication or email delivery is implemented in Step 2.2.
 
 Shared data contract (`lib/data/firestore_schema.dart`): `users/{uid}`, `users/{uid}/meals/{id}`, `users/{uid}/workouts/{id}`. Days are stored as `yyyy-MM-dd` of the device's local calendar day. Screens keep reading the typed shared state; Firestore calls live in `lib/data/`.
 
+### Account flow (H2)
+
+S01–S04 call `AccountService` (`lib/data/account_service.dart`), registered with Provider by `InOutRoot`: `logIn`, `signUp`, `sendPasswordReset` and `completeGoalSetup` return `null` on success or an `AccountFailure` shown in the form. With Firebase the auth gate decides the next screen: signed in without `users/{uid}` opens S04 (also after a restart), and S04 creates the profile with B1's `createProfileIfAbsent`, so a retry never overwrites the goal or creation day. Log out goes through `state.logOut()`, which signs out of Firebase; Log In is then the only route. Without the provider (previews, `main_account.dart`, Step 2 tests) the screens use `DemoAccountService`.
+
 ## Shared interfaces
 
 Read [docs/step2_contract.md](docs/step2_contract.md) and `lib/shared/contracts.dart` before integration.

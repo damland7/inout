@@ -6,14 +6,91 @@ import 'package:inout_app/data/user_data_repository.dart';
 import 'package:inout_app/shared/models.dart';
 
 /// Controlled auth session: the test decides when the backend reports a uid.
+///
+/// Accounts live in memory. [failNext] makes the next request fail with a
+/// reason; [hold] keeps requests pending until the test completes it.
 class FakeAuthGateway implements AuthGateway {
   final _uids = StreamController<String?>.broadcast();
+  final _accounts = <String, ({String uid, String password, String name})>{};
+  AuthUser? _current;
   int signOutCalls = 0;
+  int signInCalls = 0;
+  final resetEmails = <String>[];
+  AuthFailureReason? failNext;
+  Completer<void>? hold;
 
-  void emit(String? uid) => _uids.add(uid);
+  /// Reports [uid] as the signed-in user (null: signed out), as Firebase does
+  /// on start and after every change.
+  void emit(String? uid) {
+    _current = uid == null ? null : _userFor(uid);
+    _uids.add(uid);
+  }
+
+  void addAccount({
+    required String uid,
+    required String email,
+    required String password,
+    String name = '',
+  }) => _accounts[email] = (uid: uid, password: password, name: name);
+
+  AuthUser _userFor(String uid) {
+    for (final MapEntry(key: email, value: account) in _accounts.entries) {
+      if (account.uid == uid) {
+        return AuthUser(uid: uid, email: email, displayName: account.name);
+      }
+    }
+    return AuthUser(uid: uid, email: '$uid@example.com');
+  }
+
+  Future<void> _request() async {
+    final pending = hold;
+    if (pending != null) await pending.future;
+    final reason = failNext;
+    failNext = null;
+    if (reason != null) throw AuthFailure(reason);
+  }
 
   @override
   Stream<String?> uidChanges() => _uids.stream;
+
+  @override
+  AuthUser? get currentUser => _current;
+
+  @override
+  Future<void> signIn({required String email, required String password}) async {
+    signInCalls++;
+    await _request();
+    final account = _accounts[email];
+    if (account == null || account.password != password) {
+      throw const AuthFailure(AuthFailureReason.wrongCredentials);
+    }
+    emit(account.uid);
+  }
+
+  @override
+  Future<AuthUser> signUp({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
+    await _request();
+    if (_accounts.containsKey(email)) {
+      throw const AuthFailure(AuthFailureReason.emailInUse);
+    }
+    if (password.length < 6) {
+      throw const AuthFailure(AuthFailureReason.weakPassword);
+    }
+    final uid = 'uid-${_accounts.length + 1}';
+    addAccount(uid: uid, email: email, password: password, name: name);
+    emit(uid);
+    return _current!;
+  }
+
+  @override
+  Future<void> sendPasswordReset(String email) async {
+    await _request();
+    resetEmails.add(email);
+  }
 
   @override
   Future<void> signOut() async {
@@ -32,6 +109,9 @@ class FakeUserData implements UserDataRepository {
   /// Every write, as `"<op> <uid> <id> <new|edit>"`.
   final writes = <String>[];
 
+  /// `users/{uid}` documents, as Firestore would keep them.
+  final profiles = <String, AccountProfile>{};
+
   StreamController<T> _of<T>(
     Map<String, StreamController<T>> map,
     String uid,
@@ -43,8 +123,10 @@ class FakeUserData implements UserDataRepository {
       (_meals[uid]?.hasListener ?? false) ||
       (_workouts[uid]?.hasListener ?? false);
 
-  void emitProfile(String uid, AccountProfile? profile) =>
-      _of(_profiles, uid).add(profile);
+  void emitProfile(String uid, AccountProfile? profile) {
+    if (profile != null) profiles[uid] = profile;
+    _of(_profiles, uid).add(profile);
+  }
 
   void emitMeals(String uid, List<MealEntry> meals) =>
       _of(_meals, uid).add(meals);
@@ -69,11 +151,14 @@ class FakeUserData implements UserDataRepository {
   Stream<AccountProfile?> watchProfile(String uid) =>
       _of(_profiles, uid).stream;
 
+  /// Like B1's transaction: an existing document is never overwritten. The
+  /// new document reaches listeners like a Firestore snapshot.
   @override
-  Future<void> createProfileIfAbsent(
-    String uid,
-    AccountProfile profile,
-  ) async => writes.add('createProfile $uid');
+  Future<void> createProfileIfAbsent(String uid, AccountProfile profile) async {
+    writes.add('createProfile $uid');
+    if (profiles.containsKey(uid)) return;
+    emitProfile(uid, profile);
+  }
 
   @override
   Future<void> updateProfile(
