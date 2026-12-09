@@ -83,12 +83,13 @@ class FirestoreUserDataRepository implements UserDataRepository {
     String uid,
     WorkoutEntry entry, {
     required bool isNew,
-  }) => _workouts(uid)
-      .doc(entry.id)
-      .set(
-        FirestoreCodec.workoutToFirestore(entry, addedAtMs: _addedAt(isNew)),
-        SetOptions(merge: true),
-      );
+  }) async {
+    final data = FirestoreCodec.workoutToFirestore(
+      entry,
+      addedAtMs: _addedAt(isNew),
+    );
+    await _workouts(uid).doc(entry.id).set(data, SetOptions(merge: true));
+  }
 
   @override
   Future<void> deleteMeal(String uid, String id) =>

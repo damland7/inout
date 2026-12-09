@@ -76,11 +76,15 @@ class WorkoutEntry {
 
 class FoodItem {
   const FoodItem({
+    this.id,
     required this.name,
     required this.servingLabel,
     required this.kcalPerServing,
     required this.imageUrl,
   });
+
+  /// Document ID for catalog entries loaded from storage.
+  final String? id;
   final String name;
   final String servingLabel;
   final double kcalPerServing;
