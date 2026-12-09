@@ -9,6 +9,16 @@ abstract interface class UserDataRepository {
   /// `users/{uid}`; null while the profile document does not exist yet.
   Stream<AccountProfile?> watchProfile(String uid);
 
+  /// H2: initialize a missing profile; retries preserve the existing document.
+  Future<void> createProfileIfAbsent(String uid, AccountProfile profile);
+
+  /// B2: edit an existing document. Fails when the profile is missing.
+  Future<void> updateProfile(
+    String uid, {
+    required String name,
+    required int dailyGoalKcal,
+  });
+
   /// `users/{uid}/meals`, in the order the meals were added.
   Stream<List<MealEntry>> watchMeals(String uid);
 

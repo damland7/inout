@@ -70,6 +70,19 @@ class FakeUserData implements UserDataRepository {
       _of(_profiles, uid).stream;
 
   @override
+  Future<void> createProfileIfAbsent(
+    String uid,
+    AccountProfile profile,
+  ) async => writes.add('createProfile $uid');
+
+  @override
+  Future<void> updateProfile(
+    String uid, {
+    required String name,
+    required int dailyGoalKcal,
+  }) async => writes.add('updateProfile $uid');
+
+  @override
   Stream<List<MealEntry>> watchMeals(String uid) => _of(_meals, uid).stream;
 
   @override
