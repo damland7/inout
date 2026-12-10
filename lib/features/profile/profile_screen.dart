@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'package:provider/provider.dart';
+
 import '../../app/app_routes.dart';
+import '../../data/auth_session.dart';
+import '../account/account_feedback.dart';
 import '../../shared/contracts.dart';
 import '../../shared/formatters.dart';
 
@@ -28,6 +32,19 @@ class ProfileScreen extends StatelessWidget {
       ),
     );
     if (confirmed != true || !context.mounted) return;
+    final session = context.read<AuthSession?>();
+    if (session != null) {
+      try {
+        await session.signOut();
+      } catch (_) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not log out. Try again.')),
+          );
+        }
+      }
+      return;
+    }
     state.logOut();
     if (context.mounted) {
       Navigator.pushNamedAndRemoveUntil(context, AppRoutes.login, (_) => false);
@@ -55,8 +72,14 @@ class ProfileScreen extends StatelessWidget {
       ),
     );
     if (confirmed == true && context.mounted) {
+      final failure = await accountServiceOf(context).sendPasswordReset(email);
+      if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Reset link requested (UI demo).')),
+        SnackBar(
+          content: Text(
+            failure?.message ?? 'Check your email for a reset link.',
+          ),
+        ),
       );
     }
   }
