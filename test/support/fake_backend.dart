@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:inout_app/data/auth_gateway.dart';
 import 'package:inout_app/data/firestore_schema.dart';
 import 'package:inout_app/data/user_data_repository.dart';
+import 'package:inout_app/shared/formatters.dart';
 import 'package:inout_app/shared/models.dart';
 
 /// Controlled auth session: the test decides when the backend reports a uid.
@@ -169,6 +170,16 @@ class FakeUserData implements UserDataRepository {
 
   @override
   Stream<List<MealEntry>> watchMeals(String uid) => _of(_meals, uid).stream;
+
+  @override
+  Stream<List<MealEntry>> watchMealsForDay(String uid, DateTime day) {
+    final selectedDay = calendarDate(day);
+    return watchMeals(uid).map(
+      (meals) => List.unmodifiable(
+        meals.where((meal) => calendarDate(meal.date) == selectedDay),
+      ),
+    );
+  }
 
   @override
   Stream<List<WorkoutEntry>> watchWorkouts(String uid) =>

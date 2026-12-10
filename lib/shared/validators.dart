@@ -11,7 +11,10 @@ class InOutValidators implements AppValidators {
   static const minGoal = 1200;
   static const maxGoal = 5000;
   static const minPasswordLength = 6;
+  static const minKcalPerServing = 1;
   static const maxKcalPerServing = 5000;
+  static const minMealServings = 0.5;
+  static const maxMealServings = 20.0;
   static const maxDurationMinutes = 600;
   static const maxKcalBurned = 3000;
 
@@ -26,6 +29,23 @@ class InOutValidators implements AppValidators {
 
   static int? _wholeNumber(String? value) => int.tryParse(value?.trim() ?? '');
 
+  /// Shared model/data-source bounds for a meal. UI input and Firestore
+  /// decoding use the same rules, so malformed backend values never reach
+  /// Home or History as typed [MealEntry] data.
+  static bool isValidKcalPerServing(num value) {
+    final number = value.toDouble();
+    return number.isFinite &&
+        number >= minKcalPerServing &&
+        number <= maxKcalPerServing;
+  }
+
+  static bool isValidMealServings(num value) {
+    final number = value.toDouble();
+    return number.isFinite &&
+        number >= minMealServings &&
+        number <= maxMealServings;
+  }
+
   @override
   String? fullName(String? value) =>
       _blank(value) ? 'Enter your full name' : null;
@@ -33,7 +53,9 @@ class InOutValidators implements AppValidators {
   @override
   String? email(String? value) {
     if (_blank(value)) return 'Enter your email';
-    return _email.hasMatch(value!.trim()) ? null : 'Enter a valid email address';
+    return _email.hasMatch(value!.trim())
+        ? null
+        : 'Enter a valid email address';
   }
 
   @override
@@ -61,13 +83,12 @@ class InOutValidators implements AppValidators {
   }
 
   @override
-  String? foodName(String? value) =>
-      _blank(value) ? 'Enter a food name' : null;
+  String? foodName(String? value) => _blank(value) ? 'Enter a food name' : null;
 
   @override
   String? caloriesPerServing(String? value) {
     final kcal = _number(value);
-    return kcal == null || kcal < 1 || kcal > maxKcalPerServing
+    return kcal == null || !isValidKcalPerServing(kcal)
         ? 'Enter calories between 1 and 5,000'
         : null;
   }

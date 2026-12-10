@@ -22,6 +22,11 @@ abstract interface class UserDataRepository {
   /// `users/{uid}/meals`, in the order the meals were added.
   Stream<List<MealEntry>> watchMeals(String uid);
 
+  /// Only meals whose serialized local calendar day equals [day]. This is
+  /// the user-and-day query contract shared by Home and future history/data
+  /// consumers; invalid documents are omitted by the repository codec.
+  Stream<List<MealEntry>> watchMealsForDay(String uid, DateTime day);
+
   /// `users/{uid}/workouts`, in the order the workouts were added.
   Stream<List<WorkoutEntry>> watchWorkouts(String uid);
 

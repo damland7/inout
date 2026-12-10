@@ -62,6 +62,17 @@ class FirestoreUserDataRepository implements UserDataRepository {
   );
 
   @override
+  Stream<List<MealEntry>> watchMealsForDay(String uid, DateTime day) =>
+      _meals(uid)
+          .where(MealFields.day, isEqualTo: dayKey(day))
+          .snapshots()
+          .map(
+            (snapshot) => FirestoreCodec.mealsFromDocs(
+              snapshot.docs.map((doc) => (doc.id, doc.data())),
+            ),
+          );
+
+  @override
   Stream<List<WorkoutEntry>> watchWorkouts(String uid) =>
       _workouts(uid).snapshots().map(
         (snapshot) => FirestoreCodec.workoutsFromDocs(
