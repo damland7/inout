@@ -100,7 +100,10 @@ class PreviewState extends AppState {
   }
 
   @override
-  void updateProfile({required String name, required int dailyGoalKcal}) {
+  Future<void> updateProfile({
+    required String name,
+    required int dailyGoalKcal,
+  }) async {
     _profile = _profile.copyWith(name: name, dailyGoalKcal: dailyGoalKcal);
     notifyListeners();
   }

@@ -89,8 +89,20 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     if (goal == null) return;
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
-    AppScope.of(context).state
-        .updateProfile(name: _name.text.trim(), dailyGoalKcal: goal);
+    try {
+      await AppScope.of(context).state
+          .updateProfile(name: _name.text.trim(), dailyGoalKcal: goal);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Could not save your profile. Please try again.'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
     await _close();
     messenger.showSnackBar(const SnackBar(content: Text('Profile updated')));
   }
@@ -99,7 +111,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   Widget build(BuildContext context) {
     final validators = AppScope.of(context).validators;
     return PopScope(
-      canPop: !_dirty || _closing,
+      canPop: (!_saving && !_dirty) || _closing,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) _back();
       },
@@ -123,6 +135,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   TextFormField(
                     key: const ValueKey('profile-name'),
                     controller: _name,
+                    readOnly: _saving,
                     validator: validators.fullName,
                     textCapitalization: TextCapitalization.words,
                     textInputAction: TextInputAction.next,
@@ -142,6 +155,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   TextFormField(
                     key: const ValueKey('profile-goal'),
                     controller: _goal,
+                    readOnly: _saving,
                     validator: validators.dailyGoal,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
@@ -153,7 +167,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   const SizedBox(height: 32),
                   FilledButton(
                     onPressed: _saving ? null : _save,
-                    child: const Text('Save Changes'),
+                    child: Text(_saving ? 'Saving…' : 'Save Changes'),
                   ),
                 ],
               ),
