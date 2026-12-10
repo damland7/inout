@@ -3,13 +3,12 @@ import 'firestore_schema.dart';
 
 /// Where the shared state sends a change while a backend account is bound.
 ///
-/// Meal writes are awaited so the form can distinguish a confirmed Firestore
-/// write from a rejected one. Workout writes keep their existing behaviour.
+/// Entry writes complete after Firestore accepts the change.
 abstract interface class AccountBackend {
   Future<void> saveMeal(MealEntry entry, {required bool isNew});
-  void saveWorkout(WorkoutEntry entry, {required bool isNew});
+  Future<void> saveWorkout(WorkoutEntry entry, {required bool isNew});
   Future<void> deleteMeal(String id);
-  void deleteWorkout(String id);
+  Future<void> deleteWorkout(String id);
   void signOut();
 }
 

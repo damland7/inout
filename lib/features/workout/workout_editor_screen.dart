@@ -8,6 +8,7 @@ import '../../shared/models.dart';
 import '../../shared/placeholder_data.dart';
 import '../../shared/theme/app_spacing.dart';
 import '../../shared/widgets/form_widgets.dart';
+import 'workout_feedback.dart';
 
 /// S08 Add / Edit Workout.
 ///
@@ -31,6 +32,8 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
   String? _activity;
   late DateTime _date;
   late DateTime _today;
+  late Object _sessionKey;
+  String? _newEntryId;
   bool _initialized = false;
   bool _submitted = false;
   bool _busy = false;
@@ -59,12 +62,16 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
     final argument = ModalRoute.of(context)?.settings.arguments;
     final args = argument is WorkoutEditorArguments ? argument : null;
     _today = state.today;
+    _sessionKey = state.sessionKey;
     _editing = args?.entry;
     final entry = _editing;
     if (entry != null) {
       _activity = entry.activity;
       _minutes.text = entry.minutes.toString();
-      _kcal.text = kcal(entry.kcalBurned);
+      final burned = entry.kcalBurned;
+      _kcal.text = burned == burned.truncateToDouble()
+          ? burned.toInt().toString()
+          : burned.toString();
       _date = calendarDate(entry.date);
     } else {
       _date = calendarDate(args?.date ?? state.selectedDate);
@@ -97,10 +104,11 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
   }
 
   Future<void> _pickDate() async {
+    final earliest = DateTime(_today.year - 1, _today.month, _today.day);
     final picked = await showDatePicker(
       context: context,
       initialDate: _date,
-      firstDate: DateTime(_today.year - 1, _today.month, _today.day),
+      firstDate: _startDate.isBefore(earliest) ? _startDate : earliest,
       lastDate: _today,
       helpText: 'Workout date',
     );
@@ -145,7 +153,8 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
   }
 
   Future<void> _save() async {
-    if (_busy) return;
+    final state = AppScope.of(context).state;
+    if (_busy || state.sessionKey != _sessionKey) return;
     setState(() => _submitted = true);
     if (!_form.currentState!.validate()) return;
     final minutes = int.tryParse(_minutes.text.trim());
@@ -156,13 +165,21 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
     // Guard against a double tap creating two entries.
     setState(() => _busy = true);
     final entry = WorkoutEntry(
-      id: _editing?.id ?? newEntryId('workout'),
+      id: _editing?.id ?? (_newEntryId ??= newEntryId('workout')),
       activity: activity,
       minutes: minutes,
       kcalBurned: burned,
       date: _date,
     );
-    AppScope.of(context).state.saveWorkout(entry);
+    try {
+      await state.saveWorkout(entry);
+    } catch (_) {
+      if (!mounted || state.sessionKey != _sessionKey) return;
+      setState(() => _busy = false);
+      showWorkoutWriteError(ScaffoldMessenger.of(context), 'saved');
+      return;
+    }
+    if (!mounted || state.sessionKey != _sessionKey) return;
     _startActivity = _activity;
     _startMinutes = _minutes.text;
     _startKcal = _kcal.text;
@@ -187,15 +204,16 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
         ],
       ),
     );
-    if (!mounted) return;
+    if (!mounted || state.sessionKey != _sessionKey) return;
     _closing = true;
-    AppRoutes.openHome(context, date: _date);
+    AppRoutes.openHome(context, date: entry.date);
   }
 
   Future<void> _delete() async {
     final entry = _editing;
-    if (entry == null || _busy) return;
-    _busy = true;
+    final state = AppScope.of(context).state;
+    if (entry == null || _busy || state.sessionKey != _sessionKey) return;
+    setState(() => _busy = true);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -217,23 +235,31 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
         ],
       ),
     );
-    _busy = false;
-    if (!mounted) return;
-    if (confirmed != true) return;
-    final state = AppScope.of(context).state;
+    if (!mounted || state.sessionKey != _sessionKey) return;
+    if (confirmed != true) {
+      setState(() => _busy = false);
+      return;
+    }
     final messenger = ScaffoldMessenger.of(context);
-    state.removeEntry(entry.id);
+    final WorkoutEntry? deleted;
+    try {
+      deleted = await state.deleteWorkout(entry.id);
+    } catch (_) {
+      if (!mounted || state.sessionKey != _sessionKey) return;
+      setState(() => _busy = false);
+      showWorkoutWriteError(messenger, 'deleted');
+      return;
+    }
+    if (!mounted || state.sessionKey != _sessionKey) return;
     _closing = true;
-    AppRoutes.openHome(context, date: entry.date);
-    messenger.showSnackBar(
-      SnackBar(
-        content: const Text('Workout deleted'),
-        duration: const Duration(seconds: 4),
-        action: SnackBarAction(
-          label: 'UNDO',
-          onPressed: () => state.restoreWorkout(entry),
-        ),
-      ),
+    AppRoutes.openHome(context, date: deleted?.date ?? entry.date);
+    if (deleted == null) return;
+    showWorkoutDeleted(
+      messenger,
+      state,
+      _sessionKey,
+      deleted,
+      message: 'Workout deleted',
     );
   }
 
@@ -242,7 +268,7 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
     final validators = AppScope.of(context).validators;
     final theme = Theme.of(context);
     return PopScope(
-      canPop: !_dirty || _closing,
+      canPop: (!_busy && !_dirty) || _closing,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) _back();
       },
@@ -282,12 +308,15 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
                             ),
                         ],
                         validator: validators.activity,
-                        onChanged: (value) => setState(() => _activity = value),
+                        onChanged: _busy
+                            ? null
+                            : (value) => setState(() => _activity = value),
                       ),
                       const SizedBox(height: AppSpacing.md),
                       AppTextField(
                         key: const ValueKey('workout-duration'),
                         label: 'Duration',
+                        enabled: !_busy,
                         controller: _minutes,
                         hintText: 'e.g. 30',
                         suffixText: 'min',
@@ -304,6 +333,7 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
                       AppTextField(
                         key: const ValueKey('workout-kcal'),
                         label: 'Calories burned',
+                        enabled: !_busy,
                         controller: _kcal,
                         hintText: 'e.g. 280',
                         suffixText: 'kcal',
@@ -314,15 +344,13 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
                         ),
                         textInputAction: TextInputAction.done,
                         inputFormatters: [
-                          FilteringTextInputFormatter.allow(
-                            RegExp(r'[0-9.]'),
-                          ),
+                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
                           LengthLimitingTextInputFormatter(7),
                         ],
                         validator: validators.caloriesBurned,
                       ),
                       const SizedBox(height: AppSpacing.md),
-                      _DateField(date: _date, onTap: _pickDate),
+                      _DateField(date: _date, onTap: _busy ? null : _pickDate),
                       const SizedBox(height: AppSpacing.md),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -372,7 +400,7 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
 class _DateField extends StatelessWidget {
   const _DateField({required this.date, required this.onTap});
   final DateTime date;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => InkWell(
