@@ -131,16 +131,16 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
   // -------------------------------------------------------------- writing
 
   @override
-  void saveMeal(MealEntry entry, {required bool isNew}) =>
-      _write((uid) => _repository.saveMeal(uid, entry, isNew: isNew));
+  Future<void> saveMeal(MealEntry entry, {required bool isNew}) =>
+      _writeMeal((uid) => _repository.saveMeal(uid, entry, isNew: isNew));
 
   @override
   void saveWorkout(WorkoutEntry entry, {required bool isNew}) =>
       _write((uid) => _repository.saveWorkout(uid, entry, isNew: isNew));
 
   @override
-  void deleteMeal(String id) =>
-      _write((uid) => _repository.deleteMeal(uid, id));
+  Future<void> deleteMeal(String id) =>
+      _writeMeal((uid) => _repository.deleteMeal(uid, id));
 
   @override
   void deleteWorkout(String id) =>
@@ -153,6 +153,25 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
     final uid = _uid;
     if (uid == null) return;
     unawaited(_run(() => operation(uid)));
+  }
+
+  Future<void> _writeMeal(Future<void> Function(String uid) operation) async {
+    final uid = _uid;
+    if (uid == null) throw StateError('No signed-in account for meal write');
+    try {
+      await operation(uid);
+      if (_disposed || uid != _uid) return;
+      if (_writeError != null) {
+        _writeError = null;
+        notifyListeners();
+      }
+    } catch (error) {
+      if (!_disposed && uid == _uid) {
+        _writeError = error;
+        notifyListeners();
+      }
+      rethrow;
+    }
   }
 
   Future<void> _run(Future<void> Function() operation) async {

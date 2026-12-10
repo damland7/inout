@@ -110,6 +110,13 @@ class FakeUserData implements UserDataRepository {
   /// Every write, as `"<op> <uid> <id> <new|edit>"`.
   final writes = <String>[];
 
+  /// Persisted meal documents per account. Writes update this before emitting
+  /// the next snapshot, like Firestore's local/remote snapshot stream.
+  final meals = <String, List<MealEntry>>{};
+  Object? failNextMealWrite;
+  Completer<void>? holdMealWrite;
+  int mealWriteAttempts = 0;
+
   /// `users/{uid}` documents, as Firestore would keep them.
   final profiles = <String, AccountProfile>{};
 
@@ -129,8 +136,10 @@ class FakeUserData implements UserDataRepository {
     _of(_profiles, uid).add(profile);
   }
 
-  void emitMeals(String uid, List<MealEntry> meals) =>
-      _of(_meals, uid).add(meals);
+  void emitMeals(String uid, List<MealEntry> entries) {
+    meals[uid] = List.of(entries);
+    _of(_meals, uid).add(List.unmodifiable(entries));
+  }
 
   void emitWorkouts(String uid, List<WorkoutEntry> workouts) =>
       _of(_workouts, uid).add(workouts);
@@ -190,7 +199,18 @@ class FakeUserData implements UserDataRepository {
     String uid,
     MealEntry entry, {
     required bool isNew,
-  }) async => writes.add('saveMeal $uid ${entry.id} ${isNew ? 'new' : 'edit'}');
+  }) async {
+    await _beforeMealWrite();
+    writes.add('saveMeal $uid ${entry.id} ${isNew ? 'new' : 'edit'}');
+    final next = List<MealEntry>.of(meals[uid] ?? const []);
+    final index = next.indexWhere((meal) => meal.id == entry.id);
+    if (index == -1) {
+      next.add(entry);
+    } else {
+      next[index] = entry;
+    }
+    emitMeals(uid, next);
+  }
 
   @override
   Future<void> saveWorkout(
@@ -201,10 +221,26 @@ class FakeUserData implements UserDataRepository {
       writes.add('saveWorkout $uid ${entry.id} ${isNew ? 'new' : 'edit'}');
 
   @override
-  Future<void> deleteMeal(String uid, String id) async =>
-      writes.add('deleteMeal $uid $id');
+  Future<void> deleteMeal(String uid, String id) async {
+    await _beforeMealWrite();
+    writes.add('deleteMeal $uid $id');
+    emitMeals(
+      uid,
+      List<MealEntry>.of(meals[uid] ?? const [])
+        ..removeWhere((meal) => meal.id == id),
+    );
+  }
 
   @override
   Future<void> deleteWorkout(String uid, String id) async =>
       writes.add('deleteWorkout $uid $id');
+
+  Future<void> _beforeMealWrite() async {
+    mealWriteAttempts++;
+    final pending = holdMealWrite;
+    if (pending != null) await pending.future;
+    final error = failNextMealWrite;
+    failNextMealWrite = null;
+    if (error != null) throw error;
+  }
 }

@@ -78,9 +78,7 @@ class InOutState extends AppState implements AccountBoundState {
   /// Meals logged on [date], in the order they were added.
   List<MealEntry> mealsOn(DateTime date) {
     final day = calendarDate(date);
-    return List.unmodifiable(
-      _meals.where((m) => calendarDate(m.date) == day),
-    );
+    return List.unmodifiable(_meals.where((m) => calendarDate(m.date) == day));
   }
 
   /// Workouts logged on [date], in the order they were added.
@@ -133,10 +131,34 @@ class InOutState extends AppState implements AccountBoundState {
 
   /// Adds a new meal, or replaces the meal with the same id (edit).
   @override
-  void saveMeal(MealEntry entry) {
-    final isNew = _upsert(_meals, entry, (m) => m.id == entry.id);
+  Future<void> saveMeal(MealEntry entry) async {
+    final isNew = !_meals.any((meal) => meal.id == entry.id);
+    final backend = _backend;
+    if (backend == null) {
+      _upsert(_meals, entry, (meal) => meal.id == entry.id);
+      notifyListeners();
+      return;
+    }
+
+    // A bound account changes only after Firestore accepts the write, so a
+    // rejected create/edit cannot look successful in Home or History.
+    await backend.saveMeal(entry, isNew: isNew);
+    if (_backend != backend) return;
+    _upsert(_meals, entry, (meal) => meal.id == entry.id);
     notifyListeners();
-    _backend?.saveMeal(entry, isNew: isNew);
+  }
+
+  @override
+  Future<void> deleteMeal(String id) async {
+    final index = _meals.indexWhere((meal) => meal.id == id);
+    if (index == -1) return;
+    final backend = _backend;
+    if (backend != null) {
+      await backend.deleteMeal(id);
+      if (_backend != backend) return;
+    }
+    _meals.removeWhere((meal) => meal.id == id);
+    notifyListeners();
   }
 
   /// Adds a new workout, or replaces the workout with the same id (edit).
@@ -165,7 +187,7 @@ class InOutState extends AppState implements AccountBoundState {
 
   /// Puts a deleted meal back. Restoring twice never creates a duplicate.
   @override
-  void restoreMeal(MealEntry entry) => saveMeal(entry);
+  Future<void> restoreMeal(MealEntry entry) => saveMeal(entry);
 
   /// Puts a deleted workout back. Restoring twice never creates a duplicate.
   @override
