@@ -48,6 +48,8 @@ class InOutState extends AppState implements AccountBoundState {
   final List<WorkoutEntry> _workouts = [];
   String? _accountUid;
   AccountBackend? _backend;
+  Object _sessionKey = Object();
+  Set<String> _pendingWorkouts = {};
 
   // ---------------------------------------------------------------- reading
 
@@ -71,6 +73,9 @@ class InOutState extends AppState implements AccountBoundState {
 
   @override
   bool get loggedIn => _loggedIn;
+
+  @override
+  Object get sessionKey => _sessionKey;
 
   /// uid of the bound Firebase account, or null for demo/in-memory sessions.
   String? get accountUid => _accountUid;
@@ -161,37 +166,70 @@ class InOutState extends AppState implements AccountBoundState {
     notifyListeners();
   }
 
-  /// Adds a new workout, or replaces the workout with the same id (edit).
+  /// Adds a workout or updates the document with the same ID.
   @override
-  void saveWorkout(WorkoutEntry entry) {
-    final isNew = _upsert(_workouts, entry, (w) => w.id == entry.id);
-    notifyListeners();
-    _backend?.saveWorkout(entry, isNew: isNew);
+  Future<void> saveWorkout(WorkoutEntry entry) {
+    final isNew = !_workouts.any((workout) => workout.id == entry.id);
+    return _writeWorkout(
+      entry.id,
+      (backend) => backend.saveWorkout(entry, isNew: isNew),
+      () => _upsert(_workouts, entry, (workout) => workout.id == entry.id),
+    );
   }
 
-  /// Removes the meal or workout with [id]. Keep the removed entry if you
-  /// want to offer UNDO, then call [restoreMeal] or [restoreWorkout].
   @override
-  void removeEntry(String id) {
-    final mealsBefore = _meals.length;
-    final workoutsBefore = _workouts.length;
-    _meals.removeWhere((m) => m.id == id);
-    _workouts.removeWhere((w) => w.id == id);
-    final removedMeal = _meals.length != mealsBefore;
-    final removedWorkout = _workouts.length != workoutsBefore;
-    if (!removedMeal && !removedWorkout) return;
+  Future<WorkoutEntry?> deleteWorkout(String id) async {
+    final index = _workouts.indexWhere((workout) => workout.id == id);
+    if (index == -1) return null;
+    final deleted = _workouts[index];
+    await _writeWorkout(
+      id,
+      (backend) => backend.deleteWorkout(id),
+      () => _workouts.removeWhere((workout) => workout.id == id),
+    );
+    return deleted;
+  }
+
+  /// Removes any matching entries through their respective write paths.
+  @override
+  Future<void> removeEntry(String id) async {
+    await Future.wait([deleteMeal(id), deleteWorkout(id)]);
+  }
+
+  Future<void> _writeWorkout(
+    String id,
+    Future<void> Function(AccountBackend) write,
+    VoidCallback apply,
+  ) async {
+    final backend = _backend;
+    if (backend != null) {
+      final pending = _pendingWorkouts;
+      if (!pending.add(id)) {
+        throw StateError('Workout write already in progress');
+      }
+      try {
+        await write(backend);
+        if (pending != _pendingWorkouts) {
+          throw StateError('The workout session has ended');
+        }
+      } finally {
+        pending.remove(id);
+      }
+    }
+    apply();
     notifyListeners();
-    if (removedMeal) _backend?.deleteMeal(id);
-    if (removedWorkout) _backend?.deleteWorkout(id);
   }
 
   /// Puts a deleted meal back. Restoring twice never creates a duplicate.
   @override
   Future<void> restoreMeal(MealEntry entry) => saveMeal(entry);
 
-  /// Puts a deleted workout back. Restoring twice never creates a duplicate.
+  /// Restores a deleted workout without replacing an entry already present.
   @override
-  void restoreWorkout(WorkoutEntry entry) => saveWorkout(entry);
+  Future<void> restoreWorkout(WorkoutEntry entry) async {
+    if (_workouts.any((workout) => workout.id == entry.id)) return;
+    await saveWorkout(entry);
+  }
 
   // ---------------------------------------------------------------- session
 
@@ -273,9 +311,20 @@ class InOutState extends AppState implements AccountBoundState {
   @override
   void applyRemoteWorkouts(List<WorkoutEntry> workouts) {
     if (_backend == null) return;
+    // A Firestore snapshot can reflect a local write before its Future
+    // succeeds. Keep the last confirmed value for each in-flight ID.
+    final next = workouts
+        .where((workout) => !_pendingWorkouts.contains(workout.id))
+        .toList();
+    for (var index = 0; index < _workouts.length; index++) {
+      final workout = _workouts[index];
+      if (_pendingWorkouts.contains(workout.id)) {
+        next.insert(index.clamp(0, next.length), workout);
+      }
+    }
     _workouts
       ..clear()
-      ..addAll(workouts);
+      ..addAll(next);
     notifyListeners();
   }
 
@@ -308,6 +357,8 @@ class InOutState extends AppState implements AccountBoundState {
   }
 
   void _clearSession({bool notify = true}) {
+    _sessionKey = Object();
+    _pendingWorkouts = {};
     _meals.clear();
     _workouts.clear();
     _profile = _signedOutProfile(_profile.themeMode, _profile.accentColor);

@@ -54,7 +54,7 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
   /// an error with a sign-out action instead of waiting forever.
   Object? get loadError => _loadError;
 
-  /// Last failed write. The next snapshot already reverted the screen.
+  /// Last failed meal write or sign-out.
   Object? get writeError => _writeError;
 
   // -------------------------------------------------------------- reading
@@ -135,24 +135,32 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
       _writeMeal((uid) => _repository.saveMeal(uid, entry, isNew: isNew));
 
   @override
-  void saveWorkout(WorkoutEntry entry, {required bool isNew}) =>
-      _write((uid) => _repository.saveWorkout(uid, entry, isNew: isNew));
+  Future<void> saveWorkout(WorkoutEntry entry, {required bool isNew}) =>
+      _writeWorkout((uid) => _repository.saveWorkout(uid, entry, isNew: isNew));
 
   @override
   Future<void> deleteMeal(String id) =>
       _writeMeal((uid) => _repository.deleteMeal(uid, id));
 
   @override
-  void deleteWorkout(String id) =>
-      _write((uid) => _repository.deleteWorkout(uid, id));
+  Future<void> deleteWorkout(String id) =>
+      _writeWorkout((uid) => _repository.deleteWorkout(uid, id));
 
   @override
   void signOut() => unawaited(_run(_session.signOut));
 
-  void _write(Future<void> Function(String uid) operation) {
+  Future<void> _writeWorkout(
+    Future<void> Function(String uid) operation,
+  ) async {
     final uid = _uid;
-    if (uid == null) return;
-    unawaited(_run(() => operation(uid)));
+    final generation = _generation;
+    if (uid == null || _disposed) {
+      throw StateError('No signed-in account for workout write');
+    }
+    await operation(uid);
+    if (generation != _generation) {
+      throw StateError('The workout session has ended');
+    }
   }
 
   Future<void> _writeMeal(Future<void> Function(String uid) operation) async {

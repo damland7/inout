@@ -269,9 +269,8 @@ void main() {
       await state.saveMeal(_meal('m1', 'Soup'));
       await state.saveMeal(_meal('m1', 'Soup', kcal: 350));
       await state.deleteMeal('m1');
-      state
-        ..saveWorkout(_workout('w1'))
-        ..removeEntry('w1');
+      await state.saveWorkout(_workout('w1'));
+      await state.deleteWorkout('w1');
       await _drain();
 
       auth.emit('B');

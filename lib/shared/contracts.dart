@@ -17,10 +17,16 @@ abstract class AppState extends ChangeNotifier {
   void updateAppearance({required ThemeMode mode, required Color accent});
   Future<void> saveMeal(MealEntry entry);
   Future<void> deleteMeal(String id);
-  void saveWorkout(WorkoutEntry entry);
-  void removeEntry(String id);
+
+  /// Changes when the active account session ends or is replaced.
+  Object get sessionKey => this;
+  Future<void> saveWorkout(WorkoutEntry entry);
+
+  /// Returns the deleted workout for undo, or null if it was already gone.
+  Future<WorkoutEntry?> deleteWorkout(String id);
+  Future<void> removeEntry(String id);
   Future<void> restoreMeal(MealEntry entry);
-  void restoreWorkout(WorkoutEntry entry);
+  Future<void> restoreWorkout(WorkoutEntry entry);
   void logIn();
   void registerProfile({required String name, required String email});
   void logOut();

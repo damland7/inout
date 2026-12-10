@@ -117,6 +117,11 @@ class FakeUserData implements UserDataRepository {
   Completer<void>? holdMealWrite;
   int mealWriteAttempts = 0;
 
+  final workouts = <String, List<WorkoutEntry>>{};
+  Object? failNextWorkoutWrite;
+  Completer<void>? holdWorkoutWrite;
+  int workoutWriteAttempts = 0;
+
   /// `users/{uid}` documents, as Firestore would keep them.
   final profiles = <String, AccountProfile>{};
 
@@ -141,8 +146,10 @@ class FakeUserData implements UserDataRepository {
     _of(_meals, uid).add(List.unmodifiable(entries));
   }
 
-  void emitWorkouts(String uid, List<WorkoutEntry> workouts) =>
-      _of(_workouts, uid).add(workouts);
+  void emitWorkouts(String uid, List<WorkoutEntry> entries) {
+    workouts[uid] = List.of(entries);
+    _of(_workouts, uid).add(List.unmodifiable(entries));
+  }
 
   void emitAll(
     String uid, {
@@ -217,8 +224,18 @@ class FakeUserData implements UserDataRepository {
     String uid,
     WorkoutEntry entry, {
     required bool isNew,
-  }) async =>
-      writes.add('saveWorkout $uid ${entry.id} ${isNew ? 'new' : 'edit'}');
+  }) async {
+    await _beforeWorkoutWrite();
+    writes.add('saveWorkout $uid ${entry.id} ${isNew ? 'new' : 'edit'}');
+    final next = List<WorkoutEntry>.of(workouts[uid] ?? const []);
+    final index = next.indexWhere((workout) => workout.id == entry.id);
+    if (index == -1) {
+      next.add(entry);
+    } else {
+      next[index] = entry;
+    }
+    emitWorkouts(uid, next);
+  }
 
   @override
   Future<void> deleteMeal(String uid, String id) async {
@@ -232,8 +249,24 @@ class FakeUserData implements UserDataRepository {
   }
 
   @override
-  Future<void> deleteWorkout(String uid, String id) async =>
-      writes.add('deleteWorkout $uid $id');
+  Future<void> deleteWorkout(String uid, String id) async {
+    await _beforeWorkoutWrite();
+    writes.add('deleteWorkout $uid $id');
+    emitWorkouts(
+      uid,
+      List<WorkoutEntry>.of(workouts[uid] ?? const [])
+        ..removeWhere((workout) => workout.id == id),
+    );
+  }
+
+  Future<void> _beforeWorkoutWrite() async {
+    workoutWriteAttempts++;
+    final error = failNextWorkoutWrite;
+    failNextWorkoutWrite = null;
+    final pending = holdWorkoutWrite;
+    if (pending != null) await pending.future;
+    if (error != null) throw error;
+  }
 
   Future<void> _beforeMealWrite() async {
     mealWriteAttempts++;

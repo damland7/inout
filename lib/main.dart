@@ -3,10 +3,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import 'app/app_routes.dart';
 import 'app/auth_gate.dart';
 import 'app/inout_app.dart';
 import 'app/inout_root.dart';
+import 'data/firestore_food_catalog_repository.dart';
 import 'features/account/account_routes.dart';
+import 'features/food/food_list_screen.dart';
 import 'features/food_workout_appearance_routes.dart';
 import 'features/home/home_screen.dart';
 import 'features/home_meal_routes.dart';
@@ -43,11 +46,13 @@ Future<void> main() async {
   }
 
   final services = createAppServices();
+  final db = FirebaseFirestore.instance;
+  final foodCatalog = FirestoreFoodCatalogRepository(db);
   runApp(
     InOutRoot(
       services: services,
       auth: FirebaseAuthGateway(FirebaseAuth.instance),
-      userData: FirestoreUserDataRepository(FirebaseFirestore.instance),
+      userData: FirestoreUserDataRepository(db),
       themeBuilder: buildAppTheme,
       appBuilder: (key, initialRoute) => InOutApp(
         key: key,
@@ -55,7 +60,10 @@ Future<void> main() async {
         initialRoute: initialRoute,
         themeBuilder: buildAppTheme,
         homeBuilder: (_) => const HomeScreen(),
-        featureRoutes: _featureRoutes,
+        featureRoutes: {
+          ..._featureRoutes,
+          AppRoutes.foodList: (_) => FoodListScreen(repository: foodCatalog),
+        },
       ),
     ),
   );

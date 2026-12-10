@@ -125,14 +125,23 @@ class PreviewState extends AppState {
   }
 
   @override
-  void saveWorkout(WorkoutEntry entry) {
+  Future<void> saveWorkout(WorkoutEntry entry) async {
     _workouts.removeWhere((w) => w.id == entry.id);
     _workouts.add(entry);
     notifyListeners();
   }
 
   @override
-  void removeEntry(String id) {
+  Future<WorkoutEntry?> deleteWorkout(String id) async {
+    final index = _workouts.indexWhere((workout) => workout.id == id);
+    if (index == -1) return null;
+    final deleted = _workouts.removeAt(index);
+    notifyListeners();
+    return deleted;
+  }
+
+  @override
+  Future<void> removeEntry(String id) async {
     _meals.removeWhere((m) => m.id == id);
     _workouts.removeWhere((w) => w.id == id);
     notifyListeners();
@@ -141,7 +150,11 @@ class PreviewState extends AppState {
   @override
   Future<void> restoreMeal(MealEntry entry) => saveMeal(entry);
   @override
-  void restoreWorkout(WorkoutEntry entry) => saveWorkout(entry);
+  Future<void> restoreWorkout(WorkoutEntry entry) async {
+    if (_workouts.any((workout) => workout.id == entry.id)) return;
+    await saveWorkout(entry);
+  }
+
   @override
   void logIn() {
     _loggedIn = true;

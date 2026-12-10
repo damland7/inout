@@ -7,6 +7,7 @@ import '../../shared/models.dart';
 import '../../shared/theme/app_spacing.dart';
 import '../history/history_screen.dart';
 import '../profile/profile_screen.dart';
+import '../workout/workout_feedback.dart';
 
 /// S05 Home and the shared three-tab shell.
 ///
@@ -197,7 +198,8 @@ class _HomeTab extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodySmall,
               )
             else
-              for (final workout in workouts) _WorkoutCard(workout: workout),
+              for (final workout in workouts)
+                _WorkoutCard(key: ValueKey(workout.id), workout: workout),
           ],
         ],
       ),
@@ -492,10 +494,29 @@ class _MealCard extends StatelessWidget {
   }
 }
 
-class _WorkoutCard extends StatelessWidget {
-  const _WorkoutCard({required this.workout});
+class _WorkoutCard extends StatefulWidget {
+  const _WorkoutCard({super.key, required this.workout});
 
   final WorkoutEntry workout;
+
+  @override
+  State<_WorkoutCard> createState() => _WorkoutCardState();
+}
+
+class _WorkoutCardState extends State<_WorkoutCard> {
+  bool _deleting = false;
+
+  WorkoutEntry get workout => widget.workout;
+
+  Future<void> _delete() async {
+    if (_deleting) return;
+    setState(() => _deleting = true);
+    try {
+      await _deleteWorkout(context, workout);
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) => Card(
@@ -503,11 +524,16 @@ class _WorkoutCard extends StatelessWidget {
     clipBehavior: Clip.antiAlias,
     child: InkWell(
       key: ValueKey('home-workout-${workout.id}'),
-      onTap: () => Navigator.pushNamed(
-        context,
-        AppRoutes.workoutEditor,
-        arguments: WorkoutEditorArguments(entry: workout, date: workout.date),
-      ),
+      onTap: _deleting
+          ? null
+          : () => Navigator.pushNamed(
+              context,
+              AppRoutes.workoutEditor,
+              arguments: WorkoutEditorArguments(
+                entry: workout,
+                date: workout.date,
+              ),
+            ),
       child: Padding(
         padding: const EdgeInsets.only(left: AppSpacing.md),
         child: Row(
@@ -543,7 +569,7 @@ class _WorkoutCard extends StatelessWidget {
             IconButton(
               key: ValueKey('home-delete-${workout.id}'),
               tooltip: 'Delete ${workout.activity}',
-              onPressed: () => _deleteWorkout(context, workout),
+              onPressed: _deleting ? null : _delete,
               icon: const Icon(Icons.delete_outline),
             ),
           ],
@@ -610,6 +636,8 @@ Future<void> _deleteMeal(BuildContext context, MealEntry meal) async {
 
 Future<void> _deleteWorkout(BuildContext context, WorkoutEntry workout) async {
   final state = AppScope.of(context).state;
+  final sessionKey = state.sessionKey;
+  final messenger = ScaffoldMessenger.of(context);
   final confirmed = await _confirmDelete(
     context,
     title: 'Delete this workout?',
@@ -617,20 +645,28 @@ Future<void> _deleteWorkout(BuildContext context, WorkoutEntry workout) async {
         '${workout.activity} (${workout.minutes} min, '
         '${_displayKcal(workout.kcalBurned)} kcal) will be removed.',
   );
-  if (confirmed != true || !context.mounted) return;
-  state.removeEntry(workout.id);
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text('${workout.activity} deleted'),
-        duration: const Duration(seconds: 4),
-        action: SnackBarAction(
-          label: 'UNDO',
-          onPressed: () => state.restoreWorkout(workout),
-        ),
-      ),
-    );
+  if (confirmed != true || !context.mounted || state.sessionKey != sessionKey) {
+    return;
+  }
+  final WorkoutEntry? deleted;
+  try {
+    deleted = await state.deleteWorkout(workout.id);
+  } catch (_) {
+    if (messenger.mounted && state.sessionKey == sessionKey) {
+      showWorkoutWriteError(messenger, 'deleted');
+    }
+    return;
+  }
+  if (deleted == null || !messenger.mounted || state.sessionKey != sessionKey) {
+    return;
+  }
+  showWorkoutDeleted(
+    messenger,
+    state,
+    sessionKey,
+    deleted,
+    message: '${deleted.activity} deleted',
+  );
 }
 
 Future<bool?> _confirmDelete(
