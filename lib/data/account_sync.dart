@@ -135,8 +135,22 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
       _writeMeal((uid) => _repository.saveMeal(uid, entry, isNew: isNew));
 
   @override
+  Future<void> updateProfile({
+    required String name,
+    required int dailyGoalKcal,
+  }) => _writeForCurrentSession(
+    (uid) => _repository.updateProfile(
+      uid,
+      name: name,
+      dailyGoalKcal: dailyGoalKcal,
+    ),
+  );
+
+  @override
   Future<void> saveWorkout(WorkoutEntry entry, {required bool isNew}) =>
-      _writeWorkout((uid) => _repository.saveWorkout(uid, entry, isNew: isNew));
+      _writeForCurrentSession(
+        (uid) => _repository.saveWorkout(uid, entry, isNew: isNew),
+      );
 
   @override
   Future<void> deleteMeal(String id) =>
@@ -144,22 +158,22 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
 
   @override
   Future<void> deleteWorkout(String id) =>
-      _writeWorkout((uid) => _repository.deleteWorkout(uid, id));
+      _writeForCurrentSession((uid) => _repository.deleteWorkout(uid, id));
 
   @override
   void signOut() => unawaited(_run(_session.signOut));
 
-  Future<void> _writeWorkout(
+  Future<void> _writeForCurrentSession(
     Future<void> Function(String uid) operation,
   ) async {
     final uid = _uid;
     final generation = _generation;
     if (uid == null || _disposed) {
-      throw StateError('No signed-in account for workout write');
+      throw StateError('No signed-in account for account write');
     }
     await operation(uid);
     if (generation != _generation) {
-      throw StateError('The workout session has ended');
+      throw StateError('The account session has ended');
     }
   }
 

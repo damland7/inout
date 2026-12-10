@@ -116,7 +116,16 @@ class InOutState extends AppState implements AccountBoundState {
   // ---------------------------------------------------------------- profile
 
   @override
-  void updateProfile({required String name, required int dailyGoalKcal}) {
+  Future<void> updateProfile({
+    required String name,
+    required int dailyGoalKcal,
+  }) async {
+    final backend = _backend;
+    if (backend != null) {
+      // The profile subscription publishes the canonical document to all tabs.
+      await backend.updateProfile(name: name, dailyGoalKcal: dailyGoalKcal);
+      return;
+    }
     _profile = _profile.copyWith(
       name: name.trim(),
       dailyGoalKcal: dailyGoalKcal,

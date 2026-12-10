@@ -5,6 +5,10 @@ import 'firestore_schema.dart';
 ///
 /// Entry writes complete after Firestore accepts the change.
 abstract interface class AccountBackend {
+  Future<void> updateProfile({
+    required String name,
+    required int dailyGoalKcal,
+  });
   Future<void> saveMeal(MealEntry entry, {required bool isNew});
   Future<void> saveWorkout(WorkoutEntry entry, {required bool isNew});
   Future<void> deleteMeal(String id);

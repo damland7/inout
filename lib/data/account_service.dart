@@ -223,7 +223,7 @@ class DemoAccountService implements AccountService {
 
   @override
   Future<AccountFailure?> completeGoalSetup(int dailyGoalKcal) async {
-    _state.updateProfile(
+    await _state.updateProfile(
       name: _state.profile.name,
       dailyGoalKcal: dailyGoalKcal,
     );

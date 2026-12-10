@@ -13,7 +13,10 @@ abstract class AppState extends ChangeNotifier {
   bool get loggedIn;
   void selectDate(DateTime date);
   void selectTab(MainTab tab);
-  void updateProfile({required String name, required int dailyGoalKcal});
+  Future<void> updateProfile({
+    required String name,
+    required int dailyGoalKcal,
+  });
   void updateAppearance({required ThemeMode mode, required Color accent});
   Future<void> saveMeal(MealEntry entry);
   Future<void> deleteMeal(String id);
