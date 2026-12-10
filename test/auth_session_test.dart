@@ -266,17 +266,17 @@ void main() {
       await _drain();
       expect(sync.boundUid, 'A');
 
+      await state.saveMeal(_meal('m1', 'Soup'));
+      await state.saveMeal(_meal('m1', 'Soup', kcal: 350));
+      await state.deleteMeal('m1');
       state
-        ..saveMeal(_meal('m1', 'Soup'))
-        ..saveMeal(_meal('m1', 'Soup', kcal: 350))
-        ..removeEntry('m1')
         ..saveWorkout(_workout('w1'))
         ..removeEntry('w1');
       await _drain();
 
       auth.emit('B');
       await _drain();
-      state.saveMeal(_meal('m2', 'Rice'));
+      await state.saveMeal(_meal('m2', 'Rice'));
       await _drain();
 
       expect(data.writes, [

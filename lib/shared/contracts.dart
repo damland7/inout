@@ -15,10 +15,11 @@ abstract class AppState extends ChangeNotifier {
   void selectTab(MainTab tab);
   void updateProfile({required String name, required int dailyGoalKcal});
   void updateAppearance({required ThemeMode mode, required Color accent});
-  void saveMeal(MealEntry entry);
+  Future<void> saveMeal(MealEntry entry);
+  Future<void> deleteMeal(String id);
   void saveWorkout(WorkoutEntry entry);
   void removeEntry(String id);
-  void restoreMeal(MealEntry entry);
+  Future<void> restoreMeal(MealEntry entry);
   void restoreWorkout(WorkoutEntry entry);
   void logIn();
   void registerProfile({required String name, required String email});

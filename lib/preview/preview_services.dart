@@ -112,9 +112,15 @@ class PreviewState extends AppState {
   }
 
   @override
-  void saveMeal(MealEntry entry) {
+  Future<void> saveMeal(MealEntry entry) async {
     _meals.removeWhere((m) => m.id == entry.id);
     _meals.add(entry);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> deleteMeal(String id) async {
+    _meals.removeWhere((meal) => meal.id == id);
     notifyListeners();
   }
 
@@ -133,7 +139,7 @@ class PreviewState extends AppState {
   }
 
   @override
-  void restoreMeal(MealEntry entry) => saveMeal(entry);
+  Future<void> restoreMeal(MealEntry entry) => saveMeal(entry);
   @override
   void restoreWorkout(WorkoutEntry entry) => saveWorkout(entry);
   @override

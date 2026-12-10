@@ -190,7 +190,18 @@ class _MealEditorScreenState extends State<MealEditorScreen> {
       mealType: _mealType,
       date: _date,
     );
-    AppScope.of(context).state.saveMeal(entry);
+    try {
+      await AppScope.of(context).state.saveMeal(entry);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _showWriteError(
+        'Meal could not be saved. Check your connection and try again.',
+      );
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
     _rememberStartValues();
 
     await showDialog<void>(
@@ -249,7 +260,18 @@ class _MealEditorScreenState extends State<MealEditorScreen> {
 
     final state = AppScope.of(context).state;
     final messenger = ScaffoldMessenger.of(context);
-    state.removeEntry(entry.id);
+    setState(() => _busy = true);
+    try {
+      await state.deleteMeal(entry.id);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _showWriteError(
+        'Meal could not be deleted. Check your connection and try again.',
+      );
+      return;
+    }
+    if (!mounted) return;
     _closing = true;
     AppRoutes.openHome(context, date: entry.date);
     messenger.showSnackBar(
@@ -258,10 +280,32 @@ class _MealEditorScreenState extends State<MealEditorScreen> {
         duration: const Duration(seconds: 4),
         action: SnackBarAction(
           label: 'UNDO',
-          onPressed: () => state.restoreMeal(entry),
+          onPressed: () async {
+            try {
+              await state.restoreMeal(entry);
+            } catch (_) {
+              messenger.showSnackBar(
+                const SnackBar(
+                  key: ValueKey('meal-write-error'),
+                  content: Text('Meal could not be restored. Try again.'),
+                ),
+              );
+            }
+          },
         ),
       ),
     );
+  }
+
+  void _showWriteError(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          key: const ValueKey('meal-write-error'),
+          content: Text(message),
+        ),
+      );
   }
 
   static String _servingsText(double value) {

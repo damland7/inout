@@ -565,8 +565,25 @@ Future<void> _deleteMeal(BuildContext context, MealEntry meal) async {
         'will be removed from ${meal.mealType.label}.',
   );
   if (confirmed != true || !context.mounted) return;
-  services.state.removeEntry(meal.id);
-  ScaffoldMessenger.of(context)
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await services.state.deleteMeal(meal.id);
+  } catch (_) {
+    if (!context.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          key: ValueKey('meal-write-error'),
+          content: Text(
+            'Meal could not be deleted. Check your connection and try again.',
+          ),
+        ),
+      );
+    return;
+  }
+  if (!context.mounted) return;
+  messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
@@ -574,7 +591,18 @@ Future<void> _deleteMeal(BuildContext context, MealEntry meal) async {
         duration: const Duration(seconds: 4),
         action: SnackBarAction(
           label: 'UNDO',
-          onPressed: () => services.state.restoreMeal(meal),
+          onPressed: () async {
+            try {
+              await services.state.restoreMeal(meal);
+            } catch (_) {
+              messenger.showSnackBar(
+                const SnackBar(
+                  key: ValueKey('meal-write-error'),
+                  content: Text('Meal could not be restored. Try again.'),
+                ),
+              );
+            }
+          },
         ),
       ),
     );
