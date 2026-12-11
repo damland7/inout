@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inout_app/app/inout_app.dart';
@@ -179,6 +181,56 @@ void main() {
       await app.openHome(tester, meals: [_meal('oats')]);
       expect(find.byKey(const ValueKey('home-read-error')), findsNothing);
       expect(find.byKey(const ValueKey('home-refreshing')), findsNothing);
+    });
+  });
+
+  group('D3 meal delete while Firestore saves', () {
+    testWidgets('the card is locked until the delete is saved; undo restores', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      await app.openHome(
+        tester,
+        meals: [_meal('oats')],
+        workouts: [_workout('walk')],
+      );
+      expect(_remaining('1,740'), findsOneWidget);
+
+      app.data.holdMealWrite = Completer<void>();
+      final delete = find.byKey(const ValueKey('home-delete-oats'));
+      await tester.tap(delete);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home-delete-confirm')));
+      await _flush(tester);
+      // Let the dialog's exit transition finish; the spinner keeps
+      // pumpAndSettle from returning while the write is held.
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('home-delete-confirm')), findsNothing);
+
+      // Saving: spinner, no second dialog, totals unchanged until accepted.
+      expect(find.byKey(const ValueKey('home-meal-deleting')), findsOneWidget);
+      await tester.tap(delete, warnIfMissed: false);
+      await _flush(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('home-delete-confirm')), findsNothing);
+      expect(app.data.mealWriteAttempts, 1);
+      expect(_remaining('1,740'), findsOneWidget);
+
+      app.data.holdMealWrite!.complete();
+      await _flush(tester);
+      expect(find.byKey(const ValueKey('home-meal-oats')), findsNothing);
+      expect(_remaining('2,100'), findsOneWidget);
+      expect(find.text('Meal oats deleted'), findsOneWidget);
+
+      // The snackbar slides in; tap UNDO once it has arrived.
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('UNDO'));
+      await _flush(tester);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('home-meal-oats')), findsOneWidget);
+      expect(_remaining('1,740'), findsOneWidget);
+      expect(app.data.meals['A']!.single.id, 'oats');
     });
   });
 }

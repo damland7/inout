@@ -514,17 +514,48 @@ class _MealGroup extends StatelessWidget {
               ),
             )
           else
-            for (final meal in meals) _MealCard(meal: meal),
+            for (final meal in meals)
+              _MealCard(key: ValueKey(meal.id), meal: meal),
         ],
       ),
     );
   }
 }
 
-class _MealCard extends StatelessWidget {
-  const _MealCard({required this.meal});
+class _MealCard extends StatefulWidget {
+  const _MealCard({super.key, required this.meal});
 
   final MealEntry meal;
+
+  @override
+  State<_MealCard> createState() => _MealCardState();
+}
+
+/// After the delete is confirmed the card is locked until Firestore answers,
+/// so a slow write cannot be started twice. The confirmation dialog itself
+/// is modal, so the card needs no spinner while it is open.
+class _MealCardState extends State<_MealCard> {
+  bool _busy = false;
+  bool _deleting = false;
+
+  MealEntry get meal => widget.meal;
+
+  Future<void> _delete() async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      await _deleteMeal(
+        context,
+        meal,
+        onConfirmed: () {
+          if (mounted) setState(() => _deleting = true);
+        },
+      );
+    } finally {
+      _busy = false;
+      if (mounted && _deleting) setState(() => _deleting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -534,11 +565,13 @@ class _MealCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: ValueKey('home-meal-${meal.id}'),
-        onTap: () => Navigator.pushNamed(
-          context,
-          AppRoutes.mealEditor,
-          arguments: MealEditorArguments(entry: meal, date: meal.date),
-        ),
+        onTap: _deleting
+            ? null
+            : () => Navigator.pushNamed(
+                context,
+                AppRoutes.mealEditor,
+                arguments: MealEditorArguments(entry: meal, date: meal.date),
+              ),
         child: Padding(
           padding: const EdgeInsets.only(left: AppSpacing.md),
           child: Row(
@@ -574,9 +607,17 @@ class _MealCard extends StatelessWidget {
               ),
               IconButton(
                 key: ValueKey('home-delete-${meal.id}'),
-                tooltip: 'Delete ${meal.foodName}',
-                onPressed: () => _deleteMeal(context, meal),
-                icon: const Icon(Icons.delete_outline),
+                tooltip: _deleting
+                    ? 'Deleting ${meal.foodName}'
+                    : 'Delete ${meal.foodName}',
+                onPressed: _deleting ? null : _delete,
+                icon: _deleting
+                    ? const SizedBox.square(
+                        key: ValueKey('home-meal-deleting'),
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.delete_outline),
               ),
             ],
           ),
@@ -671,7 +712,11 @@ class _WorkoutCardState extends State<_WorkoutCard> {
   );
 }
 
-Future<void> _deleteMeal(BuildContext context, MealEntry meal) async {
+Future<void> _deleteMeal(
+  BuildContext context,
+  MealEntry meal, {
+  VoidCallback? onConfirmed,
+}) async {
   final services = AppScope.of(context);
   final total = services.calculations.mealTotal(meal);
   final confirmed = await _confirmDelete(
@@ -684,6 +729,7 @@ Future<void> _deleteMeal(BuildContext context, MealEntry meal) async {
   );
   if (confirmed != true || !context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);
+  onConfirmed?.call();
   try {
     await services.state.deleteMeal(meal.id);
   } catch (_) {
