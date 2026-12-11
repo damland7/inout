@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../app/app_routes.dart';
+import '../../data/account_sync.dart';
 import '../../shared/contracts.dart';
 import '../../shared/formatters.dart';
 import '../../shared/models.dart';
@@ -159,6 +161,7 @@ class _HomeTab extends StatelessWidget {
               ),
             ),
           const SizedBox(height: AppSpacing.sm),
+          if (_accountSyncOf(context) case final sync?) _DayDataNotice(sync),
           _BalanceCard(balance: balance),
           const SizedBox(height: AppSpacing.lg),
           if (balance.isEmpty)
@@ -183,6 +186,94 @@ class _HomeTab extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// The signed-in account's sync, or null for previews and Step 2 tests that
+/// run Home without the session providers.
+AccountSync? _accountSyncOf(BuildContext context) {
+  try {
+    return Provider.of<AccountSync>(context);
+  } on ProviderNotFoundException {
+    return null;
+  }
+}
+
+/// Waiting and error state for the day's data after Home opened (D3). The
+/// totals below keep showing the last data that reached the app.
+class _DayDataNotice extends StatelessWidget {
+  const _DayDataNotice(this.sync);
+
+  final AccountSync sync;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final failedMeals = sync.mealReadError != null;
+    final failedWorkouts = sync.workoutReadError != null;
+    if (failedMeals || failedWorkouts) {
+      final what = failedMeals && failedWorkouts
+          ? 'meals and workouts'
+          : failedMeals
+          ? 'meals'
+          : 'workouts';
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+        child: Card(
+          key: const ValueKey('home-read-error'),
+          color: theme.colorScheme.errorContainer,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.sm,
+              AppSpacing.sm,
+              AppSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.cloud_off,
+                  color: theme.colorScheme.onErrorContainer,
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Text(
+                    'Could not refresh your $what. The totals show the last '
+                    'loaded data.',
+                    style: TextStyle(color: theme.colorScheme.onErrorContainer),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('home-read-retry'),
+                  onPressed: () {
+                    if (failedMeals) sync.retryMeals();
+                    if (failedWorkouts) sync.retryWorkouts();
+                  },
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    if (sync.isRefreshingMeals || sync.isRefreshingWorkouts) {
+      return Padding(
+        key: const ValueKey('home-refreshing'),
+        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+        child: Row(
+          children: [
+            const SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Text('Refreshing your entries…', style: theme.textTheme.bodySmall),
+          ],
+        ),
+      );
+    }
+    return const SizedBox.shrink();
   }
 }
 
