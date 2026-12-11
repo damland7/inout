@@ -27,7 +27,7 @@ class HistoryChart extends StatelessWidget {
     final theme = Theme.of(context);
     final within = theme.colorScheme.primary.withValues(alpha: 0.45);
     final over = theme.colorScheme.primary;
-    final overDays = days.where((d) => !d.onTarget).length;
+    final overDays = days.where((d) => d.eaten > goalKcal).length;
     return Card(
       key: const ValueKey('history-chart'),
       child: Padding(
@@ -191,7 +191,10 @@ class _BarsPainter extends CustomPainter {
           topLeft: const Radius.circular(4),
           topRight: const Radius.circular(4),
         );
-        canvas.drawRRect(rect, Paint()..color = day.onTarget ? within : over);
+        canvas.drawRRect(
+          rect,
+          Paint()..color = day.eaten <= goal ? within : over,
+        );
       }
       _label(
         canvas,

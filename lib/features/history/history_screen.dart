@@ -26,8 +26,9 @@ class HistoryScreen extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           children: [
             Text(
-              'Last 7 days · ${dayLabel(report.days.first.date)} – '
-              '${dayLabel(report.days.last.date)} ${state.today.year}',
+              'Last 7 days · ${dayLabel(report.days.first.date)}'
+              '${report.days.first.date.year == report.days.last.date.year ? '' : ' ${report.days.first.date.year}'} – '
+              '${dayLabel(report.days.last.date)} ${report.days.last.date.year}',
               style: theme.textTheme.bodyLarge,
             ),
             const SizedBox(height: 24),

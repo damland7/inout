@@ -189,7 +189,7 @@ void main() {
         DateTime(2027, 1, 3),
       ]);
       expect(
-        find.text('Last 7 days · Mon 28 Dec – Sun 3 Jan 2027'),
+        find.text('Last 7 days · Mon 28 Dec 2026 – Sun 3 Jan 2027'),
         findsOneWidget,
       );
       final newest = find.byKey(const ValueKey('history-day-2027-1-3'));
