@@ -6,6 +6,7 @@ import 'contracts.dart';
 import 'formatters.dart';
 import 'models.dart';
 import 'placeholder_data.dart';
+import 'theme/app_colors.dart';
 
 /// The app's single source of truth for Step 2.2.
 ///
@@ -23,13 +24,13 @@ class InOutState extends AppState implements AccountBoundState {
     bool loggedIn = false,
     this.seedDemoData = true,
     this.onAppearanceChanged,
+    ThemeMode initialThemeMode = ThemeMode.system,
+    Color initialAccent = AppColors.primary,
   }) : _clock = clock ?? DateTime.now {
     _selectedDate = today;
-    _profile = _signedOutProfile(ThemeMode.system, _defaultAccent);
+    _profile = _signedOutProfile(initialThemeMode, initialAccent);
     if (loggedIn) _startDemoSession();
   }
-
-  static const Color _defaultAccent = Color(0xFFB42332);
 
   final DateTime Function() _clock;
 

@@ -29,13 +29,18 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
   final AccountBoundState _state;
 
   final List<StreamSubscription<Object?>> _subscriptions = [];
+  StreamSubscription<List<WorkoutEntry>>? _workoutSubscription;
+  final _workoutCancellations = <String, Future<void>>{};
   String? _uid;
   int _generation = 0;
+  int _workoutAttempt = 0;
   bool _profileLoaded = false;
   bool _hasProfile = false;
   bool _mealsLoaded = false;
   bool _workoutsLoaded = false;
   Object? _loadError;
+  Object? _workoutReadError;
+  bool _retryingWorkouts = false;
   Object? _writeError;
   bool _disposed = false;
 
@@ -54,6 +59,11 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
   /// an error with a sign-out action instead of waiting forever.
   Object? get loadError => _loadError;
 
+  Object? get workoutReadError => _workoutReadError;
+
+  bool isLoadingWorkoutsFor(String uid) =>
+      _uid == uid && _profileLoaded && _mealsLoaded && !_workoutsLoaded;
+
   /// Last failed meal write or sign-out.
   Object? get writeError => _writeError;
 
@@ -67,6 +77,8 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
     _uid = next;
     _profileLoaded = _mealsLoaded = _workoutsLoaded = _hasProfile = false;
     _loadError = null;
+    _workoutReadError = null;
+    _retryingWorkouts = false;
 
     if (next == null) {
       if (previous != null) _state.unbindAccount();
@@ -107,21 +119,96 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
           _mealsLoaded = true;
           notifyListeners();
         }, onError: failed),
-      )
-      ..add(
-        _repository.watchWorkouts(uid).listen((workouts) {
-          if (!current()) return;
-          _state.applyRemoteWorkouts(workouts);
-          if (_workoutsLoaded) return;
-          _workoutsLoaded = true;
-          notifyListeners();
-        }, onError: failed),
       );
+    unawaited(_listenWorkoutsAfterCleanup(uid, _workoutAttempt));
+  }
+
+  bool _isCurrentWorkoutAttempt(String uid, int attempt) =>
+      !_disposed && _uid == uid && _workoutAttempt == attempt;
+
+  Future<void> _listenWorkoutsAfterCleanup(String uid, int attempt) async {
+    final cleanup = _workoutCancellations[uid];
+    if (cleanup != null) await cleanup;
+    if (_isCurrentWorkoutAttempt(uid, attempt)) {
+      _listenWorkouts(uid, attempt);
+    }
+  }
+
+  void _listenWorkouts(String uid, int attempt) {
+    void failed(Object error) {
+      if (!_isCurrentWorkoutAttempt(uid, attempt)) return;
+      _workoutReadError = error;
+      _workoutsLoaded = false;
+      notifyListeners();
+    }
+
+    try {
+      _workoutSubscription = _repository
+          .watchWorkouts(uid)
+          .listen(
+            (workouts) {
+              if (!_isCurrentWorkoutAttempt(uid, attempt)) return;
+              _state.applyRemoteWorkouts(workouts);
+              if (_workoutsLoaded) return;
+              _workoutsLoaded = true;
+              _workoutReadError = null;
+              notifyListeners();
+            },
+            onError: failed,
+            onDone: () {
+              if (_workoutReadError == null) {
+                failed(StateError('Workout stream closed'));
+              }
+            },
+          );
+    } catch (error) {
+      failed(error);
+    }
+  }
+
+  /// Replaces only the failed workout listener. Other account data and
+  /// in-flight writes keep their current session.
+  Future<void> retryWorkouts() async {
+    final uid = _uid;
+    if (_disposed ||
+        uid == null ||
+        _retryingWorkouts ||
+        _workoutReadError == null) {
+      return;
+    }
+    final attempt = ++_workoutAttempt;
+    _cancelWorkoutSubscription(uid);
+    _retryingWorkouts = true;
+    _workoutReadError = null;
+    notifyListeners();
+    try {
+      await _listenWorkoutsAfterCleanup(uid, attempt);
+    } finally {
+      if (_isCurrentWorkoutAttempt(uid, attempt)) {
+        _retryingWorkouts = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  void _cancelWorkoutSubscription(String uid) {
+    final subscription = _workoutSubscription;
+    if (subscription == null) return;
+    _workoutSubscription = null;
+    _workoutCancellations[uid] = Future<void>.sync(subscription.cancel)
+        .catchError((Object error) {
+          debugPrint('Could not clean up the workout listener: $error');
+        })
+        .whenComplete(() {
+          _workoutCancellations.remove(uid);
+        });
   }
 
   void _cancelSubscriptions() {
     // Bumping the generation drops any event already queued for the old uid.
     _generation++;
+    _workoutAttempt++;
+    if (_uid case final uid?) _cancelWorkoutSubscription(uid);
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }
