@@ -58,23 +58,43 @@ class InOutCalculations implements AppCalculations {
   }) {
     final end = calendarDate(endingOn);
     final goal = profile.dailyGoalKcal.toDouble();
+    final first = DateTime(end.year, end.month, end.day - historyLength + 1);
+    final eatenByDay = <DateTime, double>{};
+    final burnedByDay = <DateTime, double>{};
+    final daysWithEntries = <DateTime>{};
+    for (final meal in meals) {
+      final day = calendarDate(meal.date);
+      if (day.isBefore(first) || day.isAfter(end)) continue;
+      eatenByDay.update(
+        day,
+        (total) => total + mealTotal(meal),
+        ifAbsent: () => mealTotal(meal),
+      );
+      daysWithEntries.add(day);
+    }
+    for (final workout in workouts) {
+      final day = calendarDate(workout.date);
+      if (day.isBefore(first) || day.isAfter(end)) continue;
+      burnedByDay.update(
+        day,
+        (total) => total + workout.kcalBurned,
+        ifAbsent: () => workout.kcalBurned,
+      );
+      daysWithEntries.add(day);
+    }
     final days = <HistoryDay>[];
     for (var i = historyLength - 1; i >= 0; i--) {
-      // Building the date from parts keeps it correct across DST changes.
       final date = DateTime(end.year, end.month, end.day - i);
-      final eaten = eatenOn(date, meals);
-      final burned = burnedOn(date, workouts);
+      final eaten = eatenByDay[date] ?? 0;
+      final burned = burnedByDay[date] ?? 0;
       final left = remaining(goal: goal, eaten: eaten, burned: burned);
-      final hasEntries =
-          meals.any((m) => calendarDate(m.date) == date) ||
-          workouts.any((w) => calendarDate(w.date) == date);
       days.add(
         HistoryDay(
           date: date,
           eaten: eaten,
           burned: burned,
           remaining: left,
-          hasEntries: hasEntries,
+          hasEntries: daysWithEntries.contains(date),
           onTarget: left >= 0,
         ),
       );
