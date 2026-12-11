@@ -152,7 +152,9 @@ void main() {
       expect(find.text('Oats of A'), findsNothing);
       expect(h.state.accountUid, 'B');
       expect(h.state.meals, isEmpty);
+      expect(h.state.workouts, isEmpty);
       expect(h.state.profile.name, isEmpty);
+      expect(h.state.profile.email, isEmpty);
 
       // A late snapshot for A is ignored.
       h.data.emitMeals('A', [_meal('meal-a2', 'Late A')]);
