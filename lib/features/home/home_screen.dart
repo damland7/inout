@@ -8,6 +8,7 @@ import '../../shared/theme/app_spacing.dart';
 import '../history/history_screen.dart';
 import '../profile/profile_screen.dart';
 import '../workout/workout_feedback.dart';
+import 'day_balance.dart';
 
 /// S05 Home and the shared three-tab shell.
 ///
@@ -133,24 +134,10 @@ class _HomeTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final services = AppScope.of(context);
     final state = services.state;
-    final date = calendarDate(state.selectedDate);
-    final meals = state.meals
-        .where((meal) => calendarDate(meal.date) == date)
-        .toList(growable: false);
-    final workouts = state.workouts
-        .where((workout) => calendarDate(workout.date) == date)
-        .toList(growable: false);
-    final eaten = services.calculations.eatenOn(date, meals);
-    final burned = services.calculations.burnedOn(date, workouts);
-    final goal = state.profile.dailyGoalKcal.toDouble();
-    final remaining = services.calculations.remaining(
-      goal: goal,
-      eaten: eaten,
-      burned: burned,
-    );
+    final balance = DayBalance.selected(services);
+    final date = balance.day;
     final today = calendarDate(state.today);
     final isToday = date == today;
-    final hasEntries = meals.isNotEmpty || workouts.isNotEmpty;
     return SafeArea(
       child: ListView(
         key: const PageStorageKey('home-scroll'),
@@ -172,33 +159,25 @@ class _HomeTab extends StatelessWidget {
               ),
             ),
           const SizedBox(height: AppSpacing.sm),
-          _BalanceCard(
-            goal: goal,
-            eaten: eaten,
-            burned: burned,
-            remaining: remaining,
-          ),
+          _BalanceCard(balance: balance),
           const SizedBox(height: AppSpacing.lg),
-          if (!hasEntries)
+          if (balance.isEmpty)
             const _EmptyDay()
           else ...[
-            _SectionHeader(label: 'Meals', total: eaten),
+            _SectionHeader(label: 'Meals', total: balance.eaten),
             const SizedBox(height: AppSpacing.sm),
             for (final type in MealType.values)
-              _MealGroup(
-                type: type,
-                meals: meals.where((meal) => meal.mealType == type).toList(),
-              ),
+              _MealGroup(type: type, meals: balance.mealsOf(type)),
             const SizedBox(height: AppSpacing.md),
-            _SectionHeader(label: 'Workouts', total: burned),
+            _SectionHeader(label: 'Workouts', total: balance.burned),
             const SizedBox(height: AppSpacing.sm),
-            if (workouts.isEmpty)
+            if (balance.workouts.isEmpty)
               Text(
                 'No workouts logged yet',
                 style: Theme.of(context).textTheme.bodySmall,
               )
             else
-              for (final workout in workouts)
+              for (final workout in balance.workouts)
                 _WorkoutCard(key: ValueKey(workout.id), workout: workout),
           ],
         ],
@@ -249,24 +228,17 @@ class _DateBar extends StatelessWidget {
 }
 
 class _BalanceCard extends StatelessWidget {
-  const _BalanceCard({
-    required this.goal,
-    required this.eaten,
-    required this.burned,
-    required this.remaining,
-  });
+  const _BalanceCard({required this.balance});
 
-  final double goal;
-  final double eaten;
-  final double burned;
-  final double remaining;
+  final DayBalance balance;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final over = remaining < 0;
+    final DayBalance(:goal, :eaten, :burned, :remaining) = balance;
+    final over = balance.isOverGoal;
     final color = over ? theme.colorScheme.error : theme.colorScheme.primary;
-    final progress = goal <= 0 ? 0.0 : (eaten / goal).clamp(0.0, 1.0);
+    final progress = balance.progress;
     return Card(
       key: const ValueKey('home-balance'),
       color: theme.colorScheme.primaryContainer.withValues(alpha: 0.55),
