@@ -36,11 +36,13 @@ class AuthGate extends StatelessWidget {
       String message, {
       String? actionLabel,
       VoidCallback? onAction,
+      VoidCallback? onSignOut,
     }) => SessionSplash(
       message: message,
       showProgress: onAction == null,
       actionLabel: actionLabel,
       onAction: onAction,
+      onSignOut: onSignOut,
       themeMode: themeMode,
       accent: accent,
       themeBuilder: themeBuilder,
@@ -56,6 +58,16 @@ class AuthGate extends StatelessWidget {
         'Could not load your data. Check your connection and sign in again.',
         actionLabel: 'Sign out',
         onAction: session.signOut,
+      ),
+      SignedIn() when sync.workoutReadError != null => splash(
+        'Could not load your workouts.',
+        actionLabel: 'Retry',
+        onAction: sync.retryWorkouts,
+        onSignOut: session.signOut,
+      ),
+      SignedIn(:final uid) when sync.isLoadingWorkoutsFor(uid) => splash(
+        'Loading your workouts…',
+        onSignOut: session.signOut,
       ),
       SignedIn(:final uid) when !sync.isReadyFor(uid) => splash(
         'Loading your data…',
@@ -81,6 +93,7 @@ class SessionSplash extends StatelessWidget {
     this.showProgress = true,
     this.actionLabel,
     this.onAction,
+    this.onSignOut,
     this.themeMode = ThemeMode.system,
     this.accent = const Color(0xFFB42332),
     this.themeBuilder,
@@ -90,6 +103,7 @@ class SessionSplash extends StatelessWidget {
   final bool showProgress;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final VoidCallback? onSignOut;
   final ThemeMode themeMode;
   final Color accent;
   final SharedThemeBuilder? themeBuilder;
@@ -130,6 +144,11 @@ class SessionSplash extends StatelessWidget {
                       child: Text(actionLabel!),
                     ),
                   ],
+                  if (onSignOut != null)
+                    TextButton(
+                      onPressed: onSignOut,
+                      child: const Text('Sign out'),
+                    ),
                 ],
               ),
             ),
