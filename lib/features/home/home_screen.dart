@@ -123,10 +123,16 @@ Future<void> _showAddMenu(BuildContext context) async {
     ),
   );
   if (route == null || !context.mounted) return;
+  await _openAdd(context, route, date);
+}
+
+/// S06 Food List (then S07) or S08 for [date]; used by the + menu and the
+/// empty day.
+Future<void> _openAdd(BuildContext context, String route, DateTime date) {
   final arguments = route == AppRoutes.foodList
       ? date
       : WorkoutEditorArguments(date: date);
-  await Navigator.pushNamed(context, route, arguments: arguments);
+  return Navigator.pushNamed(context, route, arguments: arguments);
 }
 
 class _HomeTab extends StatelessWidget {
@@ -165,7 +171,7 @@ class _HomeTab extends StatelessWidget {
           _BalanceCard(balance: balance),
           const SizedBox(height: AppSpacing.lg),
           if (balance.isEmpty)
-            const _EmptyDay()
+            _EmptyDay(date: date)
           else ...[
             _SectionHeader(label: 'Meals', total: balance.eaten),
             const SizedBox(height: AppSpacing.sm),
@@ -398,7 +404,9 @@ class _BalanceMetric extends StatelessWidget {
 }
 
 class _EmptyDay extends StatelessWidget {
-  const _EmptyDay();
+  const _EmptyDay({required this.date});
+
+  final DateTime date;
 
   @override
   Widget build(BuildContext context) {
@@ -417,8 +425,29 @@ class _EmptyDay extends StatelessWidget {
           Text('No entries yet', style: theme.textTheme.titleLarge),
           const SizedBox(height: AppSpacing.sm),
           const Text(
-            'Tap + to log your first meal or workout for this day.',
+            'Log your first meal or workout for this day.',
             textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              FilledButton.icon(
+                key: const ValueKey('home-empty-add-meal'),
+                onPressed: () => _openAdd(context, AppRoutes.foodList, date),
+                icon: const Icon(Icons.restaurant_outlined),
+                label: const Text('Add Meal'),
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('home-empty-add-workout'),
+                onPressed: () =>
+                    _openAdd(context, AppRoutes.workoutEditor, date),
+                icon: const Icon(Icons.directions_run_outlined),
+                label: const Text('Add Workout'),
+              ),
+            ],
           ),
         ],
       ),
