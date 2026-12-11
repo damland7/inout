@@ -1,7 +1,20 @@
 # InOut — CS310 Group 8
 
-Personal calorie tracker. This branch contains **Bedirhan Ceylan's Step 2.2 package**.
-GitHub: [bedirhancceylan](https://github.com/bedirhancceylan).
+InOut is the CS310 Group 8 Flutter calorie tracker. It tracks meals, workouts, a daily goal, and a seven-day history.
+
+## Run the current app
+
+Flutter **3.47.8 stable** and Dart **3.13.7** were used for this branch. Install the Flutter SDK and the Android SDK or Xcode, then run:
+
+```sh
+flutter pub get
+flutterfire configure
+flutter run
+```
+
+`flutterfire configure` must target the team's Firebase project and generate the local Firebase options for Android or iOS. Sign in to use account data. For a UI-only preview without Firebase, run `flutter run -t lib/main_preview.dart`. Run `flutter analyze --no-pub` and `flutter test --no-pub` after dependency setup.
+
+History uses the signed-in account's `users/{uid}/meals` and `users/{uid}/workouts` records, the current profile goal, and the last seven local calendar days ending today.
 
 ## Authoritative design and ownership
 
