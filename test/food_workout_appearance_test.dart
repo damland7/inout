@@ -94,6 +94,61 @@ void main() {
       expect(report.days.last.onTarget, isTrue);
     });
 
+    test('only the last seven local days contribute to weekly totals', () {
+      final profile = UserProfile(
+        name: 'A',
+        email: 'a@b.co',
+        dailyGoalKcal: 2000,
+        createdAt: DateTime(2026),
+      );
+      final report = calc.history(
+        endingOn: DateTime(2026, 12, 11, 23, 50),
+        profile: profile,
+        meals: [
+          MealEntry(
+            id: 'old',
+            foodName: 'Old',
+            kcalPerServing: 999,
+            servings: 1,
+            mealType: MealType.lunch,
+            date: DateTime(2026, 12, 4),
+          ),
+          MealEntry(
+            id: 'yesterday',
+            foodName: 'Soup',
+            kcalPerServing: 180,
+            servings: 2,
+            mealType: MealType.lunch,
+            date: DateTime(2026, 12, 10, 23),
+          ),
+          MealEntry(
+            id: 'future',
+            foodName: 'Future',
+            kcalPerServing: 500,
+            servings: 1,
+            mealType: MealType.lunch,
+            date: DateTime(2026, 12, 12),
+          ),
+        ],
+        workouts: [
+          WorkoutEntry(
+            id: 'run',
+            activity: 'Run',
+            minutes: 30,
+            kcalBurned: 100,
+            date: DateTime(2026, 12, 10, 8),
+          ),
+        ],
+      );
+      expect(report.days.first.date, DateTime(2026, 12, 5));
+      expect(report.days[5].eaten, 360);
+      expect(report.days[5].burned, 100);
+      expect(report.days[5].remaining, 1740);
+      expect(report.days.last.hasEntries, isFalse);
+      expect(report.averageEaten, 360 / 7);
+      expect(report.averageBurned, 100 / 7);
+    });
+
     test('history crosses a month and year boundary', () {
       final report = calc.history(
         endingOn: DateTime(2027, 1, 3),
