@@ -164,6 +164,9 @@ class FakeUserData implements UserDataRepository {
 
   void failMeals(String uid, Object error) => _of(_meals, uid).addError(error);
 
+  void failWorkouts(String uid, Object error) =>
+      _of(_workouts, uid).addError(error);
+
   @override
   Stream<AccountProfile?> watchProfile(String uid) =>
       _of(_profiles, uid).stream;

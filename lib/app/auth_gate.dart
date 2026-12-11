@@ -59,12 +59,14 @@ class AuthGate extends StatelessWidget {
         actionLabel: 'Sign out',
         onAction: session.signOut,
       ),
-      SignedIn() when sync.workoutReadError != null => splash(
-        'Could not load your workouts.',
-        actionLabel: 'Retry',
-        onAction: sync.retryWorkouts,
-        onSignOut: session.signOut,
-      ),
+      SignedIn(:final uid)
+          when sync.workoutReadError != null && !sync.isReadyFor(uid) =>
+        splash(
+          'Could not load your workouts.',
+          actionLabel: 'Retry',
+          onAction: sync.retryWorkouts,
+          onSignOut: session.signOut,
+        ),
       SignedIn(:final uid) when sync.isLoadingWorkoutsFor(uid) => splash(
         'Loading your workouts…',
         onSignOut: session.signOut,

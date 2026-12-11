@@ -14,6 +14,10 @@ import 'user_data_repository.dart';
 /// account. [isReadyFor] stays false until the new account's profile, meals
 /// and workouts have each arrived once, so screens wait for B's data and
 /// never show A's.
+///
+/// Once meals or workouts have arrived, a later read error no longer closes
+/// Home: it is reported through [mealReadError] / [workoutReadError] and
+/// fixed in place with [retryMeals] / [retryWorkouts] (D3).
 class AccountSync extends ChangeNotifier implements AccountBackend {
   AccountSync({
     required this._session,
@@ -29,18 +33,26 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
   final AccountBoundState _state;
 
   final List<StreamSubscription<Object?>> _subscriptions = [];
+  StreamSubscription<List<MealEntry>>? _mealSubscription;
   StreamSubscription<List<WorkoutEntry>>? _workoutSubscription;
   final _workoutCancellations = <String, Future<void>>{};
   String? _uid;
   int _generation = 0;
+  int _mealAttempt = 0;
   int _workoutAttempt = 0;
   bool _profileLoaded = false;
   bool _hasProfile = false;
   bool _mealsLoaded = false;
   bool _workoutsLoaded = false;
+
+  /// Workouts reached the state at least once for the bound account.
+  bool _workoutsSeen = false;
   Object? _loadError;
+  Object? _mealReadError;
+  bool _refreshingMeals = false;
   Object? _workoutReadError;
   bool _retryingWorkouts = false;
+  bool _refreshingWorkouts = false;
   Object? _writeError;
   bool _disposed = false;
 
@@ -61,6 +73,16 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
 
   Object? get workoutReadError => _workoutReadError;
 
+  /// A meal read failed after meals had loaded. Home keeps the last data
+  /// and offers [retryMeals].
+  Object? get mealReadError => _mealReadError;
+
+  /// A meal retry is waiting for its first snapshot.
+  bool get isRefreshingMeals => _refreshingMeals;
+
+  /// A workout retry after loading is waiting for its first snapshot.
+  bool get isRefreshingWorkouts => _refreshingWorkouts;
+
   bool isLoadingWorkoutsFor(String uid) =>
       _uid == uid && _profileLoaded && _mealsLoaded && !_workoutsLoaded;
 
@@ -76,9 +98,13 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
     _cancelSubscriptions();
     _uid = next;
     _profileLoaded = _mealsLoaded = _workoutsLoaded = _hasProfile = false;
+    _workoutsSeen = false;
     _loadError = null;
+    _mealReadError = null;
+    _refreshingMeals = false;
     _workoutReadError = null;
     _retryingWorkouts = false;
+    _refreshingWorkouts = false;
 
     if (next == null) {
       if (previous != null) _state.unbindAccount();
@@ -99,28 +125,75 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
       notifyListeners();
     }
 
-    _subscriptions
-      ..add(
-        _repository.watchProfile(uid).listen((profile) {
-          if (!current()) return;
-          _state.applyRemoteProfile(profile);
-          final hadProfile = _hasProfile;
-          _hasProfile = profile != null;
-          if (_profileLoaded && hadProfile == _hasProfile) return;
-          _profileLoaded = true;
-          notifyListeners();
-        }, onError: failed),
-      )
-      ..add(
-        _repository.watchMeals(uid).listen((meals) {
-          if (!current()) return;
-          _state.applyRemoteMeals(meals);
-          if (_mealsLoaded) return;
-          _mealsLoaded = true;
-          notifyListeners();
-        }, onError: failed),
-      );
+    _subscriptions.add(
+      _repository.watchProfile(uid).listen((profile) {
+        if (!current()) return;
+        _state.applyRemoteProfile(profile);
+        final hadProfile = _hasProfile;
+        _hasProfile = profile != null;
+        if (_profileLoaded && hadProfile == _hasProfile) return;
+        _profileLoaded = true;
+        notifyListeners();
+      }, onError: failed),
+    );
+    _listenMeals(uid, _mealAttempt);
     unawaited(_listenWorkoutsAfterCleanup(uid, _workoutAttempt));
+  }
+
+  bool _isCurrentMealAttempt(String uid, int attempt) =>
+      !_disposed && _uid == uid && _mealAttempt == attempt;
+
+  void _listenMeals(String uid, int attempt) {
+    _mealSubscription = _repository
+        .watchMeals(uid)
+        .listen(
+          (meals) {
+            if (!_isCurrentMealAttempt(uid, attempt)) return;
+            _state.applyRemoteMeals(meals);
+            final changed =
+                !_mealsLoaded || _refreshingMeals || _mealReadError != null;
+            _mealsLoaded = true;
+            _refreshingMeals = false;
+            _mealReadError = null;
+            if (changed) notifyListeners();
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            if (!_isCurrentMealAttempt(uid, attempt)) return;
+            _refreshingMeals = false;
+            // Before the first snapshot the account cannot open Home; after
+            // it, Home keeps the last meals and shows a retry.
+            if (_mealsLoaded) {
+              _mealReadError = error;
+            } else {
+              _loadError = error;
+            }
+            notifyListeners();
+          },
+        );
+  }
+
+  /// Replaces only the failed meal listener; the profile, workouts and the
+  /// meals already on screen stay.
+  Future<void> retryMeals() async {
+    final uid = _uid;
+    if (_disposed ||
+        uid == null ||
+        _mealReadError == null ||
+        _refreshingMeals) {
+      return;
+    }
+    final attempt = ++_mealAttempt;
+    final previous = _mealSubscription;
+    _mealSubscription = null;
+    _mealReadError = null;
+    _refreshingMeals = true;
+    notifyListeners();
+    try {
+      await previous?.cancel();
+    } catch (error) {
+      debugPrint('Could not clean up the meal listener: $error');
+    }
+    if (_isCurrentMealAttempt(uid, attempt)) _listenMeals(uid, attempt);
   }
 
   bool _isCurrentWorkoutAttempt(String uid, int attempt) =>
@@ -138,7 +211,10 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
     void failed(Object error) {
       if (!_isCurrentWorkoutAttempt(uid, attempt)) return;
       _workoutReadError = error;
-      _workoutsLoaded = false;
+      _refreshingWorkouts = false;
+      // Workouts that already reached Home stay there with a retry; before
+      // that the gate shows the R3 loading/error screen.
+      if (!_workoutsSeen) _workoutsLoaded = false;
       notifyListeners();
     }
 
@@ -149,10 +225,15 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
             (workouts) {
               if (!_isCurrentWorkoutAttempt(uid, attempt)) return;
               _state.applyRemoteWorkouts(workouts);
-              if (_workoutsLoaded) return;
+              final changed =
+                  !_workoutsLoaded ||
+                  _refreshingWorkouts ||
+                  _workoutReadError != null;
               _workoutsLoaded = true;
+              _workoutsSeen = true;
+              _refreshingWorkouts = false;
               _workoutReadError = null;
-              notifyListeners();
+              if (changed) notifyListeners();
             },
             onError: failed,
             onDone: () {
@@ -179,6 +260,7 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
     final attempt = ++_workoutAttempt;
     _cancelWorkoutSubscription(uid);
     _retryingWorkouts = true;
+    _refreshingWorkouts = _workoutsSeen;
     _workoutReadError = null;
     notifyListeners();
     try {
@@ -207,7 +289,10 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
   void _cancelSubscriptions() {
     // Bumping the generation drops any event already queued for the old uid.
     _generation++;
+    _mealAttempt++;
     _workoutAttempt++;
+    _mealSubscription?.cancel();
+    _mealSubscription = null;
     if (_uid case final uid?) _cancelWorkoutSubscription(uid);
     for (final subscription in _subscriptions) {
       subscription.cancel();
