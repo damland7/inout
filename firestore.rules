@@ -1,0 +1,143 @@
+rules_version = '2';
+
+// InOut Firestore rules (H3).
+//
+// users/{uid}                  profile; only its owner reads it, creates it
+//                              once (H2 goal setup) and edits name/goal (B2)
+// users/{uid}/meals/{mealId}   owner only (D2)
+// users/{uid}/workouts/{id}    owner only (R2)
+// foodCatalog/{foodId}         shared catalog: signed-in read, no client writes
+//
+// Field checks mirror lib/data/firestore_schema.dart and
+// lib/shared/validators.dart, so the client and the rules agree on what a
+// valid document is. Anything not matched below is denied.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Non-blank text with a sanity cap against abuse.
+    function isText(value) {
+      return value is string
+        && value.trim().size() > 0
+        && value.size() <= 200;
+    }
+
+    // Team-wide day format: the device's local calendar day as yyyy-MM-dd.
+    function isDayKey(value) {
+      return value is string
+        && value.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function inRange(value, low, high) {
+      return value is number && value >= low && value <= high;
+    }
+
+    function isWholeInRange(value, low, high) {
+      return inRange(value, low, high) && value == math.floor(value);
+    }
+
+    // addedAt is stamped once on create and kept by later edits.
+    function keepsAddedAt(data) {
+      return resource == null
+        || !('addedAt' in resource.data)
+        || data.addedAt == resource.data.addedAt;
+    }
+
+    function hasValidAddedAt(data) {
+      return !('addedAt' in data) || data.addedAt is int;
+    }
+
+    // ------------------------------------------------------------ profile
+
+    function isValidName(value) {
+      return isText(value);
+    }
+
+    function isValidGoal(value) {
+      return value is int && value >= 1200 && value <= 5000;
+    }
+
+    function isNewProfile(data) {
+      return data.keys().hasOnly(['name', 'email', 'dailyGoalKcal', 'createdDay'])
+        && data.keys().hasAll(['name', 'email', 'dailyGoalKcal', 'createdDay'])
+        && isValidName(data.name)
+        && data.email is string
+        && data.email.size() <= 254
+        && isValidGoal(data.dailyGoalKcal)
+        && isDayKey(data.createdDay);
+    }
+
+    // B2 edits only the name and the daily goal; email and createdDay stay.
+    function isProfileEdit(data) {
+      return data.diff(resource.data).affectedKeys().hasOnly(['name', 'dailyGoalKcal'])
+        && isValidName(data.name)
+        && isValidGoal(data.dailyGoalKcal);
+    }
+
+    // ------------------------------------------------------------ entries
+
+    function isValidMeal(data) {
+      return data.keys().hasOnly(
+          ['foodName', 'kcalPerServing', 'servings', 'mealType', 'day', 'addedAt'])
+        && data.keys().hasAll(['foodName', 'kcalPerServing', 'servings', 'mealType', 'day'])
+        && isText(data.foodName)
+        && inRange(data.kcalPerServing, 1, 5000)
+        && inRange(data.servings, 0.5, 20)
+        && data.mealType in ['breakfast', 'lunch', 'dinner', 'snack']
+        && isDayKey(data.day)
+        && hasValidAddedAt(data);
+    }
+
+    function isValidWorkout(data) {
+      return data.keys().hasOnly(['activity', 'minutes', 'kcalBurned', 'day', 'addedAt'])
+        && data.keys().hasAll(['activity', 'minutes', 'kcalBurned', 'day'])
+        && isText(data.activity)
+        && isWholeInRange(data.minutes, 1, 600)
+        && inRange(data.kcalBurned, 1, 3000)
+        && isDayKey(data.day)
+        && hasValidAddedAt(data);
+    }
+
+    // -------------------------------------------------------------- paths
+
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow create: if isOwner(uid) && isNewProfile(request.resource.data);
+      allow update: if isOwner(uid) && isProfileEdit(request.resource.data);
+      // No listing of other users, no client-side account deletion.
+      allow list, delete: if false;
+
+      match /meals/{mealId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidMeal(request.resource.data);
+        allow update: if isOwner(uid)
+          && isValidMeal(request.resource.data)
+          && keepsAddedAt(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+
+      match /workouts/{workoutId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidWorkout(request.resource.data);
+        allow update: if isOwner(uid)
+          && isValidWorkout(request.resource.data)
+          && keepsAddedAt(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Shared, curated catalog (R2). Seeded with the Admin SDK or the console,
+    // which bypass these rules; app clients can only read it.
+    match /foodCatalog/{foodId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+  }
+}

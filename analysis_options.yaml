@@ -5,3 +5,4 @@ analyzer:
     - build/**
     - android/**
     - ios/**
+    - firestore_rules_test/**

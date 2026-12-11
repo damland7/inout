@@ -125,3 +125,7 @@ app.*.symbols
 .DS_Store
 __pycache__/
 .superpowers/
+
+# Firestore rules tests (H3)
+firestore_rules_test/node_modules/
+*-debug.log

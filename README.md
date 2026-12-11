@@ -52,6 +52,20 @@ Shared data contract (`lib/data/firestore_schema.dart`): `users/{uid}`, `users/{
 
 S01–S04 call `AccountService` (`lib/data/account_service.dart`), registered with Provider by `InOutRoot`: `logIn`, `signUp`, `sendPasswordReset` and `completeGoalSetup` return `null` on success or an `AccountFailure` shown in the form. With Firebase the auth gate decides the next screen: signed in without `users/{uid}` opens S04 (also after a restart), and S04 creates the profile with B1's `createProfileIfAbsent`, so a retry never overwrites the goal or creation day. Log out goes through `state.logOut()`, which signs out of Firebase; Log In is then the only route. Without the provider (previews, `main_account.dart`, Step 2 tests) the screens use `DemoAccountService`.
 
+### Firestore rules (H3)
+
+`firestore.rules` limits `users/{uid}` and its `meals` and `workouts` subcollections to the signed-in owner (`request.auth.uid == uid`) for every read and write. The profile is created once with exactly `name`, `email`, `dailyGoalKcal`, `createdDay`, and later edits may change only `name` and `dailyGoalKcal` (B2). Entries must match the D2/R2 codecs (bounds from `InOutValidators`, `yyyy-MM-dd` day, `addedAt` kept on edit). `foodCatalog/{id}` is readable by any signed-in account and closed to client writes; seed it from the console or the Admin SDK. Everything else is denied.
+
+Permission tests run on the local emulator only, for the emulator-only project `demo-inout` (needs Node 20+ and Java 21+):
+
+```sh
+cd firestore_rules_test
+npm install
+npm test
+```
+
+Deploying the rules to the real project needs its project id: `firebase deploy --only firestore:rules --project <project-id>`.
+
 ## Shared interfaces
 
 Read [docs/step2_contract.md](docs/step2_contract.md) and `lib/shared/contracts.dart` before integration.
