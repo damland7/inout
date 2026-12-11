@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inout_app/app/app_routes.dart';
 import 'package:inout_app/app/inout_app.dart';
+import 'package:inout_app/features/food/food_list_screen.dart';
 import 'package:inout_app/features/food_workout_appearance_routes.dart';
 import 'package:inout_app/features/history/history_screen.dart';
 import 'package:inout_app/features/home/home_screen.dart';
 import 'package:inout_app/features/home_meal_routes.dart';
 import 'package:inout_app/features/profile/profile_screen.dart';
+import 'package:inout_app/features/workout/workout_editor_screen.dart';
 import 'package:inout_app/shared/app_services.dart';
 import 'package:inout_app/shared/app_state.dart';
 import 'package:inout_app/shared/contracts.dart';
@@ -230,5 +232,50 @@ void main() {
     expect(tester.takeException(), isNull);
     await _open(tester, route: AppRoutes.mealEditor);
     expect(tester.takeException(), isNull);
+  });
+
+  group('D3 empty day', () {
+    testWidgets('shows the goal as remaining and adds to the selected day', (
+      tester,
+    ) async {
+      final services = createAppServices(
+        state: InOutState(
+          clock: () => _today,
+          loggedIn: true,
+          seedDemoData: false,
+        ),
+      );
+      await _open(tester, services: services);
+      await _tap(tester, find.byKey(const ValueKey('home-date-previous')));
+      expect(find.text('Thu 19 Nov'), findsOneWidget);
+
+      final balance = find.byKey(const ValueKey('home-balance'));
+      expect(find.byKey(const ValueKey('home-empty')), findsOneWidget);
+      expect(
+        find.descendant(of: balance, matching: find.text('2,000 kcal')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: balance, matching: find.text('Eaten')),
+        findsOneWidget,
+      );
+
+      // Scrolling to the buttons can take the date bar out of the lazy
+      // list, so the selected day is checked on the state after each back.
+      final selectedDay = DateTime(2026, 11, 19);
+      await _tap(tester, find.byKey(const ValueKey('home-empty-add-meal')));
+      expect(find.byType(FoodListScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('home-empty')), findsOneWidget);
+      expect(services.state.selectedDate, selectedDay);
+
+      await _tap(tester, find.byKey(const ValueKey('home-empty-add-workout')));
+      expect(find.byType(WorkoutEditorScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('home-empty')), findsOneWidget);
+      expect(services.state.selectedDate, selectedDay);
+    });
   });
 }

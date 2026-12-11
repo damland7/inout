@@ -164,6 +164,9 @@ class FakeUserData implements UserDataRepository {
 
   void failMeals(String uid, Object error) => _of(_meals, uid).addError(error);
 
+  void failWorkouts(String uid, Object error) =>
+      _of(_workouts, uid).addError(error);
+
   @override
   Stream<AccountProfile?> watchProfile(String uid) =>
       _of(_profiles, uid).stream;
@@ -185,7 +188,7 @@ class FakeUserData implements UserDataRepository {
   }) async => writes.add('updateProfile $uid');
 
   @override
-  Stream<List<MealEntry>> watchMeals(String uid) => _of(_meals, uid).stream;
+  Stream<List<MealEntry>> watchMeals(String uid) => _watch(_meals, uid);
 
   @override
   Stream<List<MealEntry>> watchMealsForDay(String uid, DateTime day) {
@@ -199,7 +202,24 @@ class FakeUserData implements UserDataRepository {
 
   @override
   Stream<List<WorkoutEntry>> watchWorkouts(String uid) =>
-      _of(_workouts, uid).stream;
+      _watch(_workouts, uid);
+
+  /// A listener on [uid]'s documents whose `cancel()` completes in the
+  /// listener's zone. A broadcast controller's own `cancel()` future belongs
+  /// to the root zone, so a retry that awaits it would never resume inside a
+  /// widget test's fake clock.
+  Stream<T> _watch<T>(Map<String, StreamController<T>> map, String uid) =>
+      Stream<T>.multi((listener) {
+        final source = _of(map, uid).stream.listen(
+          listener.addSync,
+          onError: listener.addErrorSync,
+          onDone: listener.closeSync,
+        );
+        listener.onCancel = () {
+          source.cancel();
+          return Future<void>.value();
+        };
+      }, isBroadcast: true);
 
   @override
   Future<void> saveMeal(

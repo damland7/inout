@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../app/app_routes.dart';
+import '../../data/account_sync.dart';
 import '../../shared/contracts.dart';
 import '../../shared/formatters.dart';
 import '../../shared/models.dart';
@@ -8,6 +10,7 @@ import '../../shared/theme/app_spacing.dart';
 import '../history/history_screen.dart';
 import '../profile/profile_screen.dart';
 import '../workout/workout_feedback.dart';
+import 'day_balance.dart';
 
 /// S05 Home and the shared three-tab shell.
 ///
@@ -120,10 +123,16 @@ Future<void> _showAddMenu(BuildContext context) async {
     ),
   );
   if (route == null || !context.mounted) return;
+  await _openAdd(context, route, date);
+}
+
+/// S06 Food List (then S07) or S08 for [date]; used by the + menu and the
+/// empty day.
+Future<void> _openAdd(BuildContext context, String route, DateTime date) {
   final arguments = route == AppRoutes.foodList
       ? date
       : WorkoutEditorArguments(date: date);
-  await Navigator.pushNamed(context, route, arguments: arguments);
+  return Navigator.pushNamed(context, route, arguments: arguments);
 }
 
 class _HomeTab extends StatelessWidget {
@@ -133,24 +142,10 @@ class _HomeTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final services = AppScope.of(context);
     final state = services.state;
-    final date = calendarDate(state.selectedDate);
-    final meals = state.meals
-        .where((meal) => calendarDate(meal.date) == date)
-        .toList(growable: false);
-    final workouts = state.workouts
-        .where((workout) => calendarDate(workout.date) == date)
-        .toList(growable: false);
-    final eaten = services.calculations.eatenOn(date, meals);
-    final burned = services.calculations.burnedOn(date, workouts);
-    final goal = state.profile.dailyGoalKcal.toDouble();
-    final remaining = services.calculations.remaining(
-      goal: goal,
-      eaten: eaten,
-      burned: burned,
-    );
+    final balance = DayBalance.selected(services);
+    final date = balance.day;
     final today = calendarDate(state.today);
     final isToday = date == today;
-    final hasEntries = meals.isNotEmpty || workouts.isNotEmpty;
     return SafeArea(
       child: ListView(
         key: const PageStorageKey('home-scroll'),
@@ -172,38 +167,119 @@ class _HomeTab extends StatelessWidget {
               ),
             ),
           const SizedBox(height: AppSpacing.sm),
-          _BalanceCard(
-            goal: goal,
-            eaten: eaten,
-            burned: burned,
-            remaining: remaining,
-          ),
+          if (_accountSyncOf(context) case final sync?) _DayDataNotice(sync),
+          _BalanceCard(balance: balance),
           const SizedBox(height: AppSpacing.lg),
-          if (!hasEntries)
-            const _EmptyDay()
+          if (balance.isEmpty)
+            _EmptyDay(date: date)
           else ...[
-            _SectionHeader(label: 'Meals', total: eaten),
+            _SectionHeader(label: 'Meals', total: balance.eaten),
             const SizedBox(height: AppSpacing.sm),
             for (final type in MealType.values)
-              _MealGroup(
-                type: type,
-                meals: meals.where((meal) => meal.mealType == type).toList(),
-              ),
+              _MealGroup(type: type, meals: balance.mealsOf(type)),
             const SizedBox(height: AppSpacing.md),
-            _SectionHeader(label: 'Workouts', total: burned),
+            _SectionHeader(label: 'Workouts', total: balance.burned),
             const SizedBox(height: AppSpacing.sm),
-            if (workouts.isEmpty)
+            if (balance.workouts.isEmpty)
               Text(
                 'No workouts logged yet',
                 style: Theme.of(context).textTheme.bodySmall,
               )
             else
-              for (final workout in workouts)
+              for (final workout in balance.workouts)
                 _WorkoutCard(key: ValueKey(workout.id), workout: workout),
           ],
         ],
       ),
     );
+  }
+}
+
+/// The signed-in account's sync, or null for previews and Step 2 tests that
+/// run Home without the session providers.
+AccountSync? _accountSyncOf(BuildContext context) {
+  try {
+    return Provider.of<AccountSync>(context);
+  } on ProviderNotFoundException {
+    return null;
+  }
+}
+
+/// Waiting and error state for the day's data after Home opened (D3). The
+/// totals below keep showing the last data that reached the app.
+class _DayDataNotice extends StatelessWidget {
+  const _DayDataNotice(this.sync);
+
+  final AccountSync sync;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final failedMeals = sync.mealReadError != null;
+    final failedWorkouts = sync.workoutReadError != null;
+    if (failedMeals || failedWorkouts) {
+      final what = failedMeals && failedWorkouts
+          ? 'meals and workouts'
+          : failedMeals
+          ? 'meals'
+          : 'workouts';
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+        child: Card(
+          key: const ValueKey('home-read-error'),
+          color: theme.colorScheme.errorContainer,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.sm,
+              AppSpacing.sm,
+              AppSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.cloud_off,
+                  color: theme.colorScheme.onErrorContainer,
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Text(
+                    'Could not refresh your $what. The totals show the last '
+                    'loaded data.',
+                    style: TextStyle(color: theme.colorScheme.onErrorContainer),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('home-read-retry'),
+                  onPressed: () {
+                    if (failedMeals) sync.retryMeals();
+                    if (failedWorkouts) sync.retryWorkouts();
+                  },
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    if (sync.isRefreshingMeals || sync.isRefreshingWorkouts) {
+      return Padding(
+        key: const ValueKey('home-refreshing'),
+        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+        child: Row(
+          children: [
+            const SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Text('Refreshing your entries…', style: theme.textTheme.bodySmall),
+          ],
+        ),
+      );
+    }
+    return const SizedBox.shrink();
   }
 }
 
@@ -249,24 +325,17 @@ class _DateBar extends StatelessWidget {
 }
 
 class _BalanceCard extends StatelessWidget {
-  const _BalanceCard({
-    required this.goal,
-    required this.eaten,
-    required this.burned,
-    required this.remaining,
-  });
+  const _BalanceCard({required this.balance});
 
-  final double goal;
-  final double eaten;
-  final double burned;
-  final double remaining;
+  final DayBalance balance;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final over = remaining < 0;
+    final DayBalance(:goal, :eaten, :burned, :remaining) = balance;
+    final over = balance.isOverGoal;
     final color = over ? theme.colorScheme.error : theme.colorScheme.primary;
-    final progress = goal <= 0 ? 0.0 : (eaten / goal).clamp(0.0, 1.0);
+    final progress = balance.progress;
     return Card(
       key: const ValueKey('home-balance'),
       color: theme.colorScheme.primaryContainer.withValues(alpha: 0.55),
@@ -335,7 +404,9 @@ class _BalanceMetric extends StatelessWidget {
 }
 
 class _EmptyDay extends StatelessWidget {
-  const _EmptyDay();
+  const _EmptyDay({required this.date});
+
+  final DateTime date;
 
   @override
   Widget build(BuildContext context) {
@@ -354,8 +425,29 @@ class _EmptyDay extends StatelessWidget {
           Text('No entries yet', style: theme.textTheme.titleLarge),
           const SizedBox(height: AppSpacing.sm),
           const Text(
-            'Tap + to log your first meal or workout for this day.',
+            'Log your first meal or workout for this day.',
             textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              FilledButton.icon(
+                key: const ValueKey('home-empty-add-meal'),
+                onPressed: () => _openAdd(context, AppRoutes.foodList, date),
+                icon: const Icon(Icons.restaurant_outlined),
+                label: const Text('Add Meal'),
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('home-empty-add-workout'),
+                onPressed: () =>
+                    _openAdd(context, AppRoutes.workoutEditor, date),
+                icon: const Icon(Icons.directions_run_outlined),
+                label: const Text('Add Workout'),
+              ),
+            ],
           ),
         ],
       ),
@@ -422,17 +514,48 @@ class _MealGroup extends StatelessWidget {
               ),
             )
           else
-            for (final meal in meals) _MealCard(meal: meal),
+            for (final meal in meals)
+              _MealCard(key: ValueKey(meal.id), meal: meal),
         ],
       ),
     );
   }
 }
 
-class _MealCard extends StatelessWidget {
-  const _MealCard({required this.meal});
+class _MealCard extends StatefulWidget {
+  const _MealCard({super.key, required this.meal});
 
   final MealEntry meal;
+
+  @override
+  State<_MealCard> createState() => _MealCardState();
+}
+
+/// After the delete is confirmed the card is locked until Firestore answers,
+/// so a slow write cannot be started twice. The confirmation dialog itself
+/// is modal, so the card needs no spinner while it is open.
+class _MealCardState extends State<_MealCard> {
+  bool _busy = false;
+  bool _deleting = false;
+
+  MealEntry get meal => widget.meal;
+
+  Future<void> _delete() async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      await _deleteMeal(
+        context,
+        meal,
+        onConfirmed: () {
+          if (mounted) setState(() => _deleting = true);
+        },
+      );
+    } finally {
+      _busy = false;
+      if (mounted && _deleting) setState(() => _deleting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -442,11 +565,13 @@ class _MealCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: ValueKey('home-meal-${meal.id}'),
-        onTap: () => Navigator.pushNamed(
-          context,
-          AppRoutes.mealEditor,
-          arguments: MealEditorArguments(entry: meal, date: meal.date),
-        ),
+        onTap: _deleting
+            ? null
+            : () => Navigator.pushNamed(
+                context,
+                AppRoutes.mealEditor,
+                arguments: MealEditorArguments(entry: meal, date: meal.date),
+              ),
         child: Padding(
           padding: const EdgeInsets.only(left: AppSpacing.md),
           child: Row(
@@ -482,9 +607,17 @@ class _MealCard extends StatelessWidget {
               ),
               IconButton(
                 key: ValueKey('home-delete-${meal.id}'),
-                tooltip: 'Delete ${meal.foodName}',
-                onPressed: () => _deleteMeal(context, meal),
-                icon: const Icon(Icons.delete_outline),
+                tooltip: _deleting
+                    ? 'Deleting ${meal.foodName}'
+                    : 'Delete ${meal.foodName}',
+                onPressed: _deleting ? null : _delete,
+                icon: _deleting
+                    ? const SizedBox.square(
+                        key: ValueKey('home-meal-deleting'),
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.delete_outline),
               ),
             ],
           ),
@@ -579,7 +712,11 @@ class _WorkoutCardState extends State<_WorkoutCard> {
   );
 }
 
-Future<void> _deleteMeal(BuildContext context, MealEntry meal) async {
+Future<void> _deleteMeal(
+  BuildContext context,
+  MealEntry meal, {
+  VoidCallback? onConfirmed,
+}) async {
   final services = AppScope.of(context);
   final total = services.calculations.mealTotal(meal);
   final confirmed = await _confirmDelete(
@@ -592,6 +729,7 @@ Future<void> _deleteMeal(BuildContext context, MealEntry meal) async {
   );
   if (confirmed != true || !context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);
+  onConfirmed?.call();
   try {
     await services.state.deleteMeal(meal.id);
   } catch (_) {
