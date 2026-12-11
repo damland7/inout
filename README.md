@@ -103,7 +103,7 @@ python3 -m unittest discover -s test_tools -v
 flutter build bundle --debug --no-pub
 ```
 
-See [docs/verification.md](docs/verification.md) for recorded evidence and pending checks. A bundle build/headless widget test is not an Android/iOS simulator run.
+See [docs/verification.md](docs/verification.md) for recorded evidence and pending checks. [docs/d3_home_balance.md](docs/d3_home_balance.md) records the Home balance check and its open Android items. A bundle build/headless widget test is not an Android/iOS simulator run.
 
 ## Commits and push review
 

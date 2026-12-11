@@ -233,4 +233,131 @@ void main() {
       expect(app.data.meals['A']!.single.id, 'oats');
     });
   });
+
+  group('D3 acceptance on the account backend', () {
+    final yesterday = DateTime(2026, 12, 10, 21);
+
+    testWidgets('1,740 becomes 1,920 after editing to one serving; '
+        'yesterday stays on yesterday', (tester) async {
+      final app = _App();
+      await app.start(tester);
+      await app.openHome(
+        tester,
+        meals: [
+          _meal('oats'),
+          _meal('late-dinner', servings: 3, date: yesterday),
+        ],
+        workouts: [_workout('walk')],
+      );
+      expect(_remaining('1,740'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-meal-late-dinner')), findsNothing);
+
+      // Edit through S07: 2 -> 1.5 -> 1 serving, Save, OK.
+      await tester.tap(find.byKey(const ValueKey('home-meal-oats')));
+      await tester.pumpAndSettle();
+      final decrease = find.byKey(const ValueKey('meal-servings-decrease'));
+      await tester.ensureVisible(decrease);
+      await tester.tap(decrease);
+      await tester.pump();
+      await tester.tap(decrease);
+      await tester.pump();
+      final save = find.byKey(const ValueKey('meal-save'));
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await _flush(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('meal-saved-ok')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(_remaining('1,920'), findsOneWidget);
+      expect(app.data.meals['A']!.first.servings, 1);
+
+      // Yesterday: only yesterday's dinner, no workout.
+      await tester.tap(find.byKey(const ValueKey('home-date-previous')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('home-meal-late-dinner')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('home-meal-oats')), findsNothing);
+      expect(_remaining('1,460'), findsOneWidget);
+    });
+
+    testWidgets('a late snapshot never replaces the day on screen; tabs and '
+        'today keep their state', (tester) async {
+      final app = _App();
+      await app.start(tester);
+      await app.openHome(
+        tester,
+        meals: [_meal('oats')],
+        workouts: [_workout('walk')],
+      );
+
+      await tester.tap(find.byKey(const ValueKey('home-date-previous')));
+      await tester.pumpAndSettle();
+      expect(find.text('Thu 10 Dec'), findsOneWidget);
+      expect(_remaining('2,000'), findsOneWidget);
+
+      // Today's data changes on the server while yesterday is open.
+      app.data.emitMeals('A', [_meal('oats'), _meal('soup', servings: 1)]);
+      await _flush(tester);
+      expect(find.text('Thu 10 Dec'), findsOneWidget);
+      expect(_remaining('2,000'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('nav-history')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nav-home')));
+      await tester.pumpAndSettle();
+      expect(find.text('Thu 10 Dec'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('home-back-today')));
+      await tester.pumpAndSettle();
+      expect(find.text('Today, Fri 11 Dec'), findsOneWidget);
+      expect(_remaining('1,560'), findsOneWidget);
+    });
+
+    testWidgets('a restart shows the same saved totals', (tester) async {
+      final auth = FakeAuthGateway();
+      final data = FakeUserData();
+      final first = _App(auth: auth, data: data);
+      await first.start(tester);
+      await first.openHome(
+        tester,
+        meals: [_meal('oats', servings: 1)],
+        workouts: [_workout('walk')],
+      );
+      expect(_remaining('1,920'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      final restarted = _App(auth: auth, data: data);
+      await restarted.start(tester);
+      await restarted.openHome(tester);
+      expect(_remaining('1,920'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-meal-oats')), findsOneWidget);
+    });
+
+    testWidgets('a failed delete keeps the meal and the totals', (
+      tester,
+    ) async {
+      final app = _App();
+      await app.start(tester);
+      await app.openHome(
+        tester,
+        meals: [_meal('oats')],
+        workouts: [_workout('walk')],
+      );
+
+      app.data.failNextMealWrite = StateError('unavailable');
+      await tester.tap(find.byKey(const ValueKey('home-delete-oats')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home-delete-confirm')));
+      await _flush(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('meal-write-error')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-meal-oats')), findsOneWidget);
+      expect(_remaining('1,740'), findsOneWidget);
+    });
+  });
 }
