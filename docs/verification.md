@@ -1,5 +1,24 @@
 # Verification evidence — Bedirhan Ceylan's package
 
+## Integrated Android presentation check — 11 December 2026
+
+The integrated application at `origin/main` base `c9257d3` was built and
+installed on the Android emulator `Medium_Phone_API_37.0` (`emulator-5554`, API
+37). `flutter analyze --no-pub` reported no issues and `flutter test --no-pub`
+passed all 166 tests. The complete in-memory presentation target was launched
+with:
+
+```sh
+flutter run -d emulator-5554 -t lib/main_presentation.dart --debug --no-pub
+```
+
+Home rendered with the seeded 2,000 kcal goal, meal/workout cards and the
+calculated remaining balance. This confirms the Android build, installation
+and integrated UI composition. The repository still has no private Firebase
+platform configuration; `lib/main.dart` correctly shows its Firebase setup
+notice until `flutterfire configure` is run. Therefore this device check is
+not evidence of a live Firebase Authentication or Firestore connection.
+
 Checks below were run against Bedirhan Ceylan's package on 13 November 2026. Pending integration/device items make no pass claim.
 
 ## Revision and environment
@@ -35,7 +54,7 @@ The ordinary Dart command tried to write telemetry outside the permitted directo
 - [x] S10 profile rendered and visually inspected; logout cancel/confirm and private-stack clearing tested. Logged-out entry has Login as its only route. Reset/About are UI-only demo actions.
 - [x] S11 validation, shared-state save, preserved email, Keep editing/Discard and repeated clean Back tested. Save snackbar is implemented.
 - [x] Portrait widths 320, 360 and 430, text scale 1.6 and actual 280 px keyboard inset tested; Save is scrolled into view and tapped above the keyboard.
-- [ ] Android emulator or iOS simulator launch; record device, platform version and command.
+- [x] Android emulator launch recorded above with device, platform version and command.
 
 Actual Flutter-rendered previews were visually inspected: [History](previews/history.png), [Profile](previews/profile.png), [Edit Profile](previews/edit-profile.png). These use a fixed preview date of 7 November 2026 and temporary theme/chart adapters; they are not final group submission screenshots. Capture entry point: `tool/capture_previews.dart`.
 

@@ -14,6 +14,19 @@ flutter run
 
 `flutterfire configure` must target the team's Firebase project and generate the local Firebase options for Android or iOS. Sign in to use account data. For a UI-only preview without Firebase, run `flutter run -t lib/main_preview.dart`. Run `flutter analyze --no-pub` and `flutter test --no-pub` after dependency setup.
 
+For an Android presentation on a machine that does not have the team's private
+Firebase files, run the complete in-memory presentation build:
+
+```sh
+flutter run -d <android-device-id> -t lib/main_presentation.dart
+```
+
+This target uses the production Home, meal, food, workout, History, Profile and
+Appearance screens. Meal/workout/profile changes last for the current run and
+appearance is persisted with SharedPreferences. It is a presentation fallback,
+not evidence of a live Firebase connection; use `lib/main.dart` after
+`flutterfire configure` to demonstrate Firebase Authentication and Firestore.
+
 History uses the signed-in account's `users/{uid}/meals` and `users/{uid}/workouts` records, the current profile goal, and the last seven local calendar days ending today.
 
 ## Authoritative design and ownership
