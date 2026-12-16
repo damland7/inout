@@ -13,5 +13,33 @@
     "ui": {
       "enabled": false
     }
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "inout-e8c69",
+          "appId": "1:168864035335:android:46e9ea98fdda3e0b78b0a2",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "inout-e8c69",
+          "configurations": {
+            "android": "1:168864035335:android:46e9ea98fdda3e0b78b0a2",
+            "ios": "1:168864035335:ios:3fe4584ffdebae3778b0a2"
+          }
+        }
+      },
+      "ios": {
+        "default": {
+          "projectId": "inout-e8c69",
+          "appId": "1:168864035335:ios:3fe4584ffdebae3778b0a2",
+          "uploadDebugSymbols": false,
+          "fileOutput": "ios/Runner/GoogleService-Info.plist"
+        }
+      }
+    }
   }
 }

@@ -41,6 +41,6 @@ Analysis and tests run in the push review (`python3 scripts/push_review.py --rec
 
 ## Open items
 
-- The repository has no real Firebase options, so the Android check below has not been done.
-- Android check, once the team's Firebase config is on the machine: add a 360 kcal meal and a 100 kcal workout on a 2000 goal (1,740), set the meal to one serving (1,920), delete and undo, go to yesterday and back, turn off the network and retry, then close and reopen the app. Note the result and the `main` SHA here.
+- The Firebase options for `inout-e8c69` are now in the repository; the Android check below is still to be recorded.
+- Android check: add a 360 kcal meal and a 100 kcal workout on a 2000 goal (1,740), set the meal to one serving (1,920), delete and undo, go to yesterday and back, turn off the network and retry, then close and reopen the app. Note the result and the `main` SHA here.
 - The final report's Member Contributions should list D3 under Hüseyin.
