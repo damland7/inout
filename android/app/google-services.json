@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "168864035335",
+    "project_id": "inout-e8c69",
+    "storage_bucket": "inout-e8c69.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:168864035335:android:46e9ea98fdda3e0b78b0a2",
+        "android_client_info": {
+          "package_name": "edu.sabanci.cs310.inout_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDHxPIWBp1PDp0p2ujgEy-8tHZ_gIBKfL4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
