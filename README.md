@@ -32,44 +32,16 @@ History uses the signed-in account's `users/{uid}/meals` and `users/{uid}/workou
 - **Shared Preferences:** `AppearancePreferences` (`lib/data/appearance_preferences.dart`) saves the theme mode and accent colour and restores them on the next launch.
 - **Screens and data:** Log In / Sign Up → Firebase Auth · Goal Setup / Profile → `users/{uid}` · Home and the meal editor → `users/{uid}/meals` · workout editor → `users/{uid}/workouts` · Food List → `foodCatalog` · History → the last seven days of meals and workouts · Appearance → Shared Preferences.
 
-## Authoritative design and ownership
+## Team and Step 3 tasks
 
-Use the 18-page CS310_Group8_Step2.1.pdf, dated 8 November 2026, especially page 18.
-The older 15-screen social design is superseded.
-
-| Member | Screens | Shared work |
+| Member | Step 2 screens | Step 3 tasks |
 | --- | --- | --- |
-| Hüseyin Vakkasoğlu | S01 Login, S02 Sign Up, S03 Forgot Password, S04 Goal Setup | Models, placeholder data, state, form widgets |
-| Damla Kandemir | S05 Home, S07 Add/Edit Meal | Setup, README, bottom navigation/+ menu, display widgets |
-| Berre Özçanak | S06 Food List, S08 Add/Edit Workout, S12 Appearance | Theme/Inter/logo, calculations/validation, History chart |
-| Bedirhan Ceylan | S09 History, S10 Profile, S11 Edit Profile | Routes/placeholders, responsive testing, final PDF/screenshots/submission coordination |
+| Hüseyin Vakkasoğlu | S01 Log In, S02 Sign Up, S03 Forgot Password, S04 Goal Setup | H1 Firebase session, H2 auth flow, H3 Firestore rules, D3 Home day balance, Firebase config |
+| Damla Kandemir (Step 3 coordinator) | S05 Home, S07 Add/Edit Meal | D1 meal data contract, D2 meal Firestore writes, emulator verification and submission |
+| Berre Özçanak | S06 Food List, S08 Add/Edit Workout, S12 Appearance | R1 workout/catalog codecs, R2 workouts and food catalog on Firestore, R3 Shared Preferences and workout retry |
+| Bedirhan Ceylan | S09 History, S10 Profile, S11 Edit Profile | B1 profile contract, B2 profile editing, B3 History and submission draft |
 
-## Implemented here
-
-- S09 History: last seven calendar days, average metrics, newest-first day rows, selected-day Home navigation, empty state and Food List action.
-- S10 Profile: initials/name/email/goal/theme/member-since, Edit/Appearance routes, password-reset demo dialog, About and confirmed logout clearing the private back stack.
-- S11 Edit Profile: name/goal form, read-only email, injected inline validation, shared-state save, snackbar and discard/keep-editing handling.
-- All 12 route names, typed form arguments and placeholders for teammates.
-- Contracts for state/calculation/validation/theme/chart integration.
-- Own-screen tests and commit-review tooling.
-
-The production models/state/forms implementation belongs to Hüseyin; production calculations/validators/theme/chart belong to Berre. `lib/preview/` contains isolated temporary adapters to run this package. The chart slot and bottom navigation/Home shell are deliberate placeholders. Berre supplies the real chart and Damla supplies the real shell. Other owners' screens and shared implementations are not complete in this branch.
-
-## Run the own-screen preview
-
-SDK used: **Flutter 3.47.8 stable / Dart 3.13.7**.
-Dart package identifier: inout_app; display name: InOut.
-
-```sh
-flutter pub get
-flutter run
-flutter run --dart-define=PREVIEW_SCREEN=profile
-```
-
-Default opens History; the second command opens Profile and its Edit flow.
-For Android/iOS, select an installed emulator/simulator using flutter devices and flutter run -d DEVICE_ID.
-Generated platform scaffolding is included to run this isolated package; Damla remains the final project-setup owner.
-No Firebase, real authentication or email delivery is implemented in Step 2.2.
+The screen design follows CS310_Group8_Step2.1.pdf (8 November 2026). Remaining = Goal − Eaten + Burned; no BMR, MET, macros or social feed.
 
 ## Step 3 Firebase (H1)
 
@@ -93,56 +65,7 @@ npm install
 npm test
 ```
 
-Deploying the rules to the real project needs its project id: `firebase deploy --only firestore:rules --project <project-id>`.
-
-## Shared interfaces
-
-Read [docs/step2_contract.md](docs/step2_contract.md) and `lib/shared/contracts.dart` before integration.
-- AppScope.of(context) -> AppServices.
-- AppState: profile/logs/today/selectedDate/activeTab and mutations.
-- AppCalculations: per-serving meals, user-entered workout burn and seven-day history.
-- AppValidators: PDF rules; goal 1200..5000, signup password >=6.
-- HistoryChartBuilder: chronological seven days and current goal.
-- InOutApp accepts featureRoutes, homeBuilder and themeBuilder.
-- Damla's shell consumes state.activeTab and reuses HistoryScreen/ProfileScreen.
-- Theme colours/styles are read through Theme.of; production Inter/assets are Berre's task.
-
-Remaining = Goal - Eaten + Burned. No BMR, MET, macros, social feed or Monday-Sunday weekly summary.
-
-## Verify
-
-```sh
-dart format --output=none --set-exit-if-changed lib test tool
-flutter analyze --no-pub
-flutter test --no-pub
-python3 -m unittest discover -s test_tools -v
-flutter build bundle --debug --no-pub
-```
-
-See [docs/verification.md](docs/verification.md) for recorded evidence and pending checks. [docs/d3_home_balance.md](docs/d3_home_balance.md) records the Home balance check and its open Android items. A bundle build/headless widget test is not an Android/iOS simulator run.
-
-## Commits and push review
-
-Eight meaningful task commits per member are the coordination target, not a grading quota. At final team review the largest and smallest actual member counts should differ by at most one. Never create empty/backdated/artificial commits.
-
-The current package is on local branch `feature/bedirhan-history-profile`; it has not been published, and `main` is unchanged. Local commits are reviewed one at a time. Push still requires showing the actual commit list and receiving explicit approval.
-
-```sh
-git config core.hooksPath .githooks
-python3 scripts/push_review.py --local --base origin/main
-```
-
-Before push, show real authors/count/branch/SHA/diff/tests and obtain owner approval.
---local uses cached refs and does not approve a push.
---record fetches current refs, requires a clean worktree, runs Flutter analysis/tests and asks for exact typed approval. Each checkout must install the hook. Never bypass it.
-
-Teammates branch from the coordinator's published starting commit after its remote branch and SHA are verified. Until then, do not assume this local feature branch exists remotely. Author and committer must match each member's actual GitHub account; no automatic co-author trailer.
-
-## Submission
-
-[docs/submission_checklist.md](docs/submission_checklist.md) tracks the final group deliverable.
-The final PDF is prepared after the three teammates' screens, chart/theme/assets and shared implementations are integrated.
-Follow the syllabus's contribution and AI-use rules; every member must understand and explain submitted work.
+Deploy to the real project with `firebase deploy --only firestore:rules --project inout-e8c69`.
 
 ### Step 3 profile handoff (B1)
 
@@ -160,3 +83,32 @@ The document stores name and email as strings, dailyGoalKcal as an integer
 (1200–5000), and the model's createdAt as createdDay (local yyyy-MM-dd).
 An edit requires an existing document and preserves email, creation day and
 any other fields. Theme and accent remain device preferences.
+
+## Verify
+
+```sh
+flutter analyze --no-pub
+flutter test --no-pub
+cd firestore_rules_test && npm test   # Firestore rules on the local emulator
+```
+
+`flutter analyze` reports no errors or warnings; depending on the Flutter patch version it may list info-level Material deprecation notices. [docs/verification.md](docs/verification.md) and [docs/d3_home_balance.md](docs/d3_home_balance.md) keep recorded checks.
+
+## UI preview without Firebase
+
+`flutter run -t lib/main_preview.dart` opens the screens with local demo data and no Firebase (`--dart-define=PREVIEW_SCREEN=profile` opens Profile). The real app is `lib/main.dart`.
+
+## Commits and push review
+
+Each member commits from their own GitHub account; no empty, backdated or artificial commits and no automatic co-author trailers. Install the hook once per checkout:
+
+```sh
+git config core.hooksPath .githooks
+python3 scripts/push_review.py --record
+```
+
+`--record` fetches the current refs, runs analysis and tests, shows the outgoing commits and asks for typed approval of the exact branch and SHA before `git push`.
+
+## Submission
+
+[docs/submission_checklist.md](docs/submission_checklist.md) tracks the group deliverable. Every member must understand and be able to explain the submitted work, following the syllabus's contribution and AI-use rules.
