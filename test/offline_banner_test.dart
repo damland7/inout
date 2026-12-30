@@ -39,7 +39,10 @@ Future<void> _flush(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 50));
 }
 
-Future<FakeUserData> _openHome(WidgetTester tester) async {
+Future<FakeUserData> _openHome(
+  WidgetTester tester, {
+  bool empty = false,
+}) async {
   final data = FakeUserData();
   final auth = FakeAuthGateway();
   final state = InOutState(clock: () => _today, seedDemoData: false);
@@ -66,7 +69,11 @@ Future<FakeUserData> _openHome(WidgetTester tester) async {
   );
   auth.emit('A');
   await _flush(tester);
-  data.emitAll('A', profile: _profile, meals: [_meal('oats')]);
+  data.emitAll(
+    'A',
+    profile: _profile,
+    meals: empty ? const [] : [_meal('oats')],
+  );
   await _flush(tester);
   await tester.pumpAndSettle();
   expect(find.byType(HomeScreen), findsOneWidget);
@@ -74,6 +81,48 @@ Future<FakeUserData> _openHome(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'empty History explains the cache and updates when a meal arrives',
+    (tester) async {
+      final data = await _openHome(tester, empty: true);
+      data.emitSyncStatus('A', fromCache: true);
+      await tester.tap(find.byKey(const ValueKey('nav-history')));
+      await tester.pumpAndSettle();
+      expect(find.text('No history yet'), findsOneWidget);
+      expect(find.textContaining('saved on this device'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(
+        find.textContaining('Offline: showing saved data'),
+        findsOneWidget,
+      );
+
+      data.emitMeals('A', [_meal('oats')]);
+      await tester.pumpAndSettle();
+      expect(find.text('No history yet'), findsNothing);
+      expect(find.byKey(const ValueKey('history-chart')), findsOneWidget);
+      expect(
+        find.textContaining('Offline: showing saved data'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('Profile labels cached data until the server reconnects', (
+    tester,
+  ) async {
+    final data = await _openHome(tester);
+    await tester.tap(find.byKey(const ValueKey('nav-profile')));
+    data.emitSyncStatus('A', fromCache: true);
+    await tester.pumpAndSettle();
+    expect(find.text('ada@example.com'), findsOneWidget);
+    expect(find.textContaining('Offline: showing saved data'), findsOneWidget);
+
+    data.emitSyncStatus('A', fromCache: false);
+    await _flush(tester);
+    expect(find.textContaining('Offline: showing saved data'), findsNothing);
+    expect(find.text('2000 kcal'), findsOneWidget);
+  });
+
   testWidgets('Home shows an offline banner over the cached meals', (
     tester,
   ) async {

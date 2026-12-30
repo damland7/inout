@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/app_routes.dart';
+import '../../data/account_sync.dart';
 import '../../data/auth_session.dart';
 import '../account/account_feedback.dart';
 import '../../shared/contracts.dart';
 import '../../shared/formatters.dart';
+import '../../shared/widgets/offline_banner.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -88,6 +90,7 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final services = AppScope.of(context);
     final profile = services.state.profile;
+    final sync = context.watch<AccountSync?>();
     final theme = Theme.of(context);
     final mode = switch (profile.themeMode) {
       ThemeMode.system => 'System',
@@ -102,6 +105,8 @@ class ProfileScreen extends StatelessWidget {
           key: const PageStorageKey('profile-scroll'),
           padding: const EdgeInsets.all(16),
           children: [
+            if (sync != null && sync.isShowingCachedData)
+              OfflineBanner(sync: sync),
             const SizedBox(height: 8),
             Center(
               child: CircleAvatar(
