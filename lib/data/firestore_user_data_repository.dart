@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../shared/formatters.dart';
@@ -109,6 +111,47 @@ class FirestoreUserDataRepository implements UserDataRepository {
   @override
   Future<void> deleteWorkout(String uid, String id) =>
       _workouts(uid).doc(id).delete();
+
+  /// Combines the metadata of the profile, meal and workout listeners.
+  /// `includeMetadataChanges` makes Firestore emit again when only the
+  /// source changes (cache to server, or a pending write being confirmed).
+  @override
+  Stream<SyncStatus> watchSyncStatus(String uid) {
+    final sources = <Stream<SnapshotMetadata>>[
+      _user(uid)
+          .snapshots(includeMetadataChanges: true)
+          .map((snapshot) => snapshot.metadata),
+      _meals(uid)
+          .snapshots(includeMetadataChanges: true)
+          .map((snapshot) => snapshot.metadata),
+      _workouts(uid)
+          .snapshots(includeMetadataChanges: true)
+          .map((snapshot) => snapshot.metadata),
+    ];
+    return Stream<SyncStatus>.multi((controller) {
+      final latest = List<SnapshotMetadata?>.filled(sources.length, null);
+      final subscriptions = <StreamSubscription<SnapshotMetadata>>[];
+      for (var i = 0; i < sources.length; i++) {
+        subscriptions.add(
+          sources[i].listen((metadata) {
+            latest[i] = metadata;
+            final known = latest.whereType<SnapshotMetadata>();
+            controller.add(
+              SyncStatus(
+                fromCache: known.any((m) => m.isFromCache),
+                hasPendingWrites: known.any((m) => m.hasPendingWrites),
+              ),
+            );
+          }, onError: controller.addError),
+        );
+      }
+      controller.onCancel = () async {
+        for (final subscription in subscriptions) {
+          await subscription.cancel();
+        }
+      };
+    });
+  }
 
   int? _addedAt(bool isNew) => isNew ? _clock().millisecondsSinceEpoch : null;
 }
