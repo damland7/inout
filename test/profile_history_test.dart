@@ -3,12 +3,56 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:inout_app/app/app_routes.dart';
 import 'package:inout_app/app/inout_app.dart';
 import 'package:inout_app/preview/preview_services.dart';
+import 'package:inout_app/shared/app_services.dart';
+import 'package:inout_app/shared/app_state.dart';
 import 'package:inout_app/shared/contracts.dart';
 
 Future<void> openProfile(WidgetTester tester, AppServices services) => tester
     .pumpWidget(InOutApp(services: services, initialRoute: AppRoutes.profile));
 
+void _smallScreen(WidgetTester tester) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(320, 568);
+  tester.platformDispatcher.textScaleFactorTestValue = 2;
+  addTearDown(tester.view.reset);
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+}
+
 void main() {
+  testWidgets('long profile details fit a small screen with enlarged text', (
+    tester,
+  ) async {
+    _smallScreen(tester);
+    final name = 'Ada ${'Kaya' * 47}';
+    final email = '${'a' * 61}@${'b' * 58}.${'c' * 56}.example.com';
+    final state = InOutState()..registerProfile(name: name, email: email);
+    await openProfile(tester, createAppServices(state: state));
+    expect(find.text(name), findsOneWidget);
+    expect(find.text(email), findsOneWidget);
+    expect(tester.getBottomLeft(find.text(email)).dy, lessThan(568));
+    expect(tester.takeException(), isNull);
+
+    await tester.scrollUntilVisible(find.text('Change password'), 180);
+    await tester.ensureVisible(find.text('Change password'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Change password'));
+    await tester.pumpAndSettle();
+    final message = find.textContaining(email);
+    expect(message, findsOneWidget);
+    final top = tester.getTopLeft(message).dy;
+    await tester.dragFrom(
+      tester.getTopLeft(message) + const Offset(20, 50),
+      const Offset(0, -160),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(message).dy, lessThan(top));
+    expect(find.text('Send Link').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
   testWidgets('logged-out entry starts with Login as the only route', (
     tester,
   ) async {

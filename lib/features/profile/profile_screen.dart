@@ -57,6 +57,7 @@ class ProfileScreen extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Change password'),
         content: Text(
           'We will send a link to $email so you can choose a new password.',
@@ -111,20 +112,30 @@ class ProfileScreen extends StatelessWidget {
             Center(
               child: CircleAvatar(
                 radius: 36,
-                child: Text(
-                  initials(profile.name),
-                  style: theme.textTheme.headlineSmall,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    initials(profile.name),
+                    style: theme.textTheme.headlineSmall,
+                  ),
                 ),
               ),
             ),
             const SizedBox(height: 16),
             Text(
               profile.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: theme.textTheme.headlineSmall,
             ),
             const SizedBox(height: 8),
-            Text(profile.email, textAlign: TextAlign.center),
+            Text(
+              profile.email,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 24),
             Card(
               child: Padding(
