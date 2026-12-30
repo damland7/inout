@@ -43,4 +43,37 @@ abstract interface class UserDataRepository {
   Future<void> deleteMeal(String uid, String id);
 
   Future<void> deleteWorkout(String uid, String id);
+
+  /// Where [uid]'s latest profile, meal and workout snapshots came from
+  /// (Step 5.2). Firestore answers from its on-device cache while there is
+  /// no connection; this lets Home say that the data may be out of date.
+  Stream<SyncStatus> watchSyncStatus(String uid);
+}
+
+/// Whether an account's data is served from the device cache and whether
+/// some of its changes are still waiting to reach the server.
+class SyncStatus {
+  const SyncStatus({required this.fromCache, required this.hasPendingWrites});
+
+  /// Data confirmed by the server, nothing waiting to be sent.
+  static const synced = SyncStatus(fromCache: false, hasPendingWrites: false);
+
+  /// True while at least one of the account's snapshots came from the cache.
+  final bool fromCache;
+
+  /// True while a local change has not been confirmed by the server yet.
+  final bool hasPendingWrites;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncStatus &&
+      other.fromCache == fromCache &&
+      other.hasPendingWrites == hasPendingWrites;
+
+  @override
+  int get hashCode => Object.hash(fromCache, hasPendingWrites);
+
+  @override
+  String toString() =>
+      'SyncStatus(fromCache: $fromCache, hasPendingWrites: $hasPendingWrites)';
 }

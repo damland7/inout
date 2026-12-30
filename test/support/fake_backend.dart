@@ -106,6 +106,7 @@ class FakeUserData implements UserDataRepository {
   final _profiles = <String, StreamController<AccountProfile?>>{};
   final _meals = <String, StreamController<List<MealEntry>>>{};
   final _workouts = <String, StreamController<List<WorkoutEntry>>>{};
+  final _syncStatus = <String, StreamController<SyncStatus>>{};
 
   /// Every write, as `"<op> <uid> <id> <new|edit>"`.
   final writes = <String>[];
@@ -134,7 +135,8 @@ class FakeUserData implements UserDataRepository {
   bool isListening(String uid) =>
       (_profiles[uid]?.hasListener ?? false) ||
       (_meals[uid]?.hasListener ?? false) ||
-      (_workouts[uid]?.hasListener ?? false);
+      (_workouts[uid]?.hasListener ?? false) ||
+      (_syncStatus[uid]?.hasListener ?? false);
 
   void emitProfile(String uid, AccountProfile? profile) {
     if (profile != null) profiles[uid] = profile;
@@ -161,6 +163,16 @@ class FakeUserData implements UserDataRepository {
     emitMeals(uid, meals);
     emitWorkouts(uid, workouts);
   }
+
+  /// Reports where [uid]'s snapshots come from, like Firestore's metadata
+  /// with `includeMetadataChanges: true` (Step 5.2).
+  void emitSyncStatus(
+    String uid, {
+    required bool fromCache,
+    bool hasPendingWrites = false,
+  }) => _of(_syncStatus, uid).add(
+    SyncStatus(fromCache: fromCache, hasPendingWrites: hasPendingWrites),
+  );
 
   void failMeals(String uid, Object error) => _of(_meals, uid).addError(error);
 
@@ -203,6 +215,9 @@ class FakeUserData implements UserDataRepository {
   @override
   Stream<List<WorkoutEntry>> watchWorkouts(String uid) =>
       _watch(_workouts, uid);
+
+  @override
+  Stream<SyncStatus> watchSyncStatus(String uid) => _watch(_syncStatus, uid);
 
   /// A listener on [uid]'s documents whose `cancel()` completes in the
   /// listener's zone. A broadcast controller's own `cancel()` future belongs
