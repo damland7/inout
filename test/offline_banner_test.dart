@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inout_app/app/inout_app.dart';
@@ -39,11 +41,38 @@ Future<void> _flush(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 50));
 }
 
+// A local Firestore snapshot arrives before the server acknowledges the write.
+class _OfflineProfileData extends FakeUserData {
+  final confirmation = Completer<void>();
+
+  @override
+  Future<void> updateProfile(
+    String uid, {
+    required String name,
+    required int dailyGoalKcal,
+  }) {
+    writes.add('updateProfile $uid');
+    final previous = profiles[uid]!;
+    emitProfile(
+      uid,
+      AccountProfile(
+        name: name,
+        email: previous.email,
+        dailyGoalKcal: dailyGoalKcal,
+        createdAt: previous.createdAt,
+      ),
+    );
+    emitSyncStatus(uid, fromCache: true, hasPendingWrites: true);
+    return confirmation.future;
+  }
+}
+
 Future<FakeUserData> _openHome(
   WidgetTester tester, {
   bool empty = false,
+  FakeUserData? repository,
 }) async {
-  final data = FakeUserData();
+  final data = repository ?? FakeUserData();
   final auth = FakeAuthGateway();
   final state = InOutState(clock: () => _today, seedDemoData: false);
   final services = createAppServices(state: state);
@@ -81,6 +110,58 @@ Future<FakeUserData> _openHome(
 }
 
 void main() {
+  testWidgets(
+    'an offline profile edit closes after five seconds and stays queued',
+    (tester) async {
+      final data = _OfflineProfileData();
+      await _openHome(tester, repository: data);
+      data.emitSyncStatus('A', fromCache: true);
+      await tester.tap(find.byKey(const ValueKey('nav-profile')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Edit Profile'));
+      await tester.tap(find.text('Edit Profile'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('profile-name')),
+        'Ada Kaya',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('profile-goal')),
+        '1900',
+      );
+      final save = find.text('Save Changes');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.tap(save);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.text('Saving…'), findsOneWidget);
+      expect(data.writes, ['updateProfile A']);
+
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Saving…'), findsNothing);
+      await tester.drag(
+        find.byKey(const PageStorageKey('profile-scroll')),
+        const Offset(0, 500),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Ada Kaya'), findsOneWidget);
+      expect(find.text('1900 kcal'), findsOneWidget);
+      expect(
+        find.text('Saved on this device. Waiting to sync.'),
+        findsOneWidget,
+      );
+      expect(data.confirmation.isCompleted, isFalse);
+
+      data.confirmation.complete();
+      data.emitSyncStatus('A', fromCache: false);
+      await _flush(tester);
+      expect(find.textContaining('Offline: showing saved data'), findsNothing);
+      expect(find.text('Ada Kaya'), findsOneWidget);
+    },
+  );
+
   testWidgets(
     'empty History explains the cache and updates when a meal arrives',
     (tester) async {
