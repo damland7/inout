@@ -7,6 +7,7 @@ import 'package:inout_app/app/inout_root.dart';
 import 'package:inout_app/data/account_sync.dart';
 import 'package:inout_app/data/auth_session.dart';
 import 'package:inout_app/data/firestore_schema.dart';
+import 'package:inout_app/data/tab_preferences.dart';
 import 'package:inout_app/features/account/account_routes.dart';
 import 'package:inout_app/features/account/login_screen.dart';
 import 'package:inout_app/features/food_workout_appearance_routes.dart';
@@ -16,6 +17,7 @@ import 'package:inout_app/shared/app_services.dart';
 import 'package:inout_app/shared/app_state.dart';
 import 'package:inout_app/shared/models.dart';
 import 'package:inout_app/shared/theme/app_theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_backend.dart';
 
@@ -61,8 +63,12 @@ Future<void> _drain() async {
 }
 
 class _Harness {
-  _Harness({FakeUserData? repository})
-    : state = InOutState(clock: () => _today, seedDemoData: false),
+  _Harness({FakeUserData? repository, TabPreferences? tabs})
+    : state = InOutState(
+        clock: () => _today,
+        seedDemoData: false,
+        tabPreferences: tabs,
+      ),
       auth = FakeAuthGateway(),
       data = repository ?? FakeUserData();
 
@@ -110,6 +116,46 @@ class _WorkoutReadData extends FakeUserData {
 }
 
 void main() {
+  testWidgets('the signed-in shell restores each account tab after reset', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'inout.home.last_tab.A': 'history',
+    });
+    final h = _Harness(tabs: await TabPreferences.load());
+    await h.pump(tester);
+
+    Future<void> open(String uid) async {
+      h.auth.emit(uid);
+      await _flush(tester);
+      h.data.emitAll(uid, profile: _profile(uid));
+      await tester.pumpAndSettle();
+    }
+
+    await open('A');
+    expect(find.text('No history yet'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nav-profile')));
+    await tester.pumpAndSettle();
+    expect(find.text('a@example.com'), findsOneWidget);
+
+    h.auth.emit(null);
+    await tester.pumpAndSettle();
+    expect(h.state.activeTab, MainTab.home);
+    expect(find.byType(LoginScreen), findsOneWidget);
+
+    await open('B');
+    expect(find.byKey(const ValueKey('home-add')), findsOneWidget);
+    await open('A');
+    expect(find.text('a@example.com'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(h.state.activeTab, MainTab.home);
+
+    SharedPreferences.resetStatic();
+    final restored = await TabPreferences.load();
+    expect(restored.read('A'), MainTab.home);
+  });
+
   group('R3 workout read states', () {
     testWidgets('workout loading resolves to the Home empty state', (
       tester,

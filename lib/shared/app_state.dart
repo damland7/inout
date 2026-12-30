@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/account_binding.dart';
 import '../data/firestore_schema.dart';
+import '../data/tab_preferences.dart';
 import 'contracts.dart';
 import 'formatters.dart';
 import 'models.dart';
@@ -24,6 +25,7 @@ class InOutState extends AppState implements AccountBoundState {
     bool loggedIn = false,
     this.seedDemoData = true,
     this.onAppearanceChanged,
+    this.tabPreferences,
     ThemeMode initialThemeMode = ThemeMode.system,
     Color initialAccent = AppColors.primary,
   }) : _clock = clock ?? DateTime.now {
@@ -36,6 +38,7 @@ class InOutState extends AppState implements AccountBoundState {
 
   /// When false, logging in starts with an empty account (used in tests).
   final bool seedDemoData;
+  final TabPreferences? tabPreferences;
 
   /// Called when the user changes theme or accent on S12, so the theme
   /// package can store the choice on the phone.
@@ -111,6 +114,8 @@ class InOutState extends AppState implements AccountBoundState {
   void selectTab(MainTab tab) {
     if (tab == _activeTab) return;
     _activeTab = tab;
+    final uid = _accountUid;
+    if (uid != null) tabPreferences?.save(uid, tab);
     notifyListeners();
   }
 
@@ -290,6 +295,8 @@ class InOutState extends AppState implements AccountBoundState {
   void bindAccount(String uid, AccountBackend backend) {
     _clearSession(notify: false);
     _accountUid = uid;
+    // Read the new owner's tab after the reset, before Home first builds.
+    _activeTab = tabPreferences?.read(uid) ?? MainTab.home;
     _backend = backend;
     _loggedIn = true;
     notifyListeners();
