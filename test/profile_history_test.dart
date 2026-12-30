@@ -178,6 +178,30 @@ void main() {
       );
     },
   );
+  testWidgets('History fits the real chart and long dates on a narrow screen', (
+    tester,
+  ) async {
+    _smallScreen(tester);
+    final state = InOutState(loggedIn: true, clock: () => DateTime(2027, 1, 3));
+    await tester.pumpWidget(
+      InOutApp(
+        services: createAppServices(state: state),
+        initialRoute: AppRoutes.history,
+      ),
+    );
+    expect(
+      find.text('Last 7 days · Mon 28 Dec 2026 – Sun 3 Jan 2027'),
+      findsOneWidget,
+    );
+    expect(find.text('Within goal'), findsOneWidget);
+    expect(find.text('Goal 2,000'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(find.text('Sun 3 Jan · Today'), 200);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('eaten ·'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('history uses last seven days and day tap selects Home date', (
     tester,
   ) async {

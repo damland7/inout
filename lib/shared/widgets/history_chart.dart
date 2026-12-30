@@ -104,7 +104,9 @@ class _LegendDot extends StatelessWidget {
         decoration: BoxDecoration(color: color, shape: BoxShape.circle),
       ),
       const SizedBox(width: AppSpacing.xs),
-      Text(label, style: Theme.of(context).textTheme.bodySmall),
+      Flexible(
+        child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+      ),
     ],
   );
 }
@@ -124,7 +126,9 @@ class _LegendDash extends StatelessWidget {
         child: CustomPaint(painter: _DashPainter(color)),
       ),
       const SizedBox(width: AppSpacing.xs),
-      Text(label, style: Theme.of(context).textTheme.bodySmall),
+      Flexible(
+        child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+      ),
     ],
   );
 }
