@@ -20,13 +20,17 @@ import 'user_data_repository.dart';
 /// fixed in place with [retryMeals] / [retryWorkouts] (D3).
 ///
 /// Step 5.2: Firestore keeps an on-device cache. [isShowingCachedData] tells
-/// Home that the data on screen came from that cache (no connection).
+/// Home that the data on screen came from that cache (no connection), and a
+/// save that the server has not confirmed within [writeConfirmTimeout] stops
+/// waiting: the change is already on the device and Firestore sends it when
+/// the connection is back.
 class AccountSync extends ChangeNotifier implements AccountBackend {
   AccountSync({
     required this._session,
     required this._repository,
     required this._state,
     DateTime Function()? clock,
+    this.writeConfirmTimeout = const Duration(seconds: 5),
   }) : _clock = clock ?? DateTime.now {
     _session.addListener(_onAuthChanged);
     _onAuthChanged();
@@ -36,6 +40,10 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
   final UserDataRepository _repository;
   final AccountBoundState _state;
   final DateTime Function() _clock;
+
+  /// How long a save waits for the server before the form may close. The
+  /// change stays queued on the device and is sent later.
+  final Duration writeConfirmTimeout;
 
   final List<StreamSubscription<Object?>> _subscriptions = [];
   StreamSubscription<List<MealEntry>>? _mealSubscription;
@@ -378,7 +386,7 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
     if (uid == null || _disposed) {
       throw StateError('No signed-in account for account write');
     }
-    await operation(uid);
+    await _awaitConfirmation(uid, operation(uid));
     if (generation != _generation) {
       throw StateError('The account session has ended');
     }
@@ -388,7 +396,7 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
     final uid = _uid;
     if (uid == null) throw StateError('No signed-in account for meal write');
     try {
-      await operation(uid);
+      await _awaitConfirmation(uid, operation(uid));
       if (_disposed || uid != _uid) return;
       if (_writeError != null) {
         _writeError = null;
@@ -400,6 +408,32 @@ class AccountSync extends ChangeNotifier implements AccountBackend {
         notifyListeners();
       }
       rethrow;
+    }
+  }
+
+  /// Waits for [write] at most [writeConfirmTimeout]. Without a connection
+  /// Firestore keeps the change in its device cache and confirms it only
+  /// when the connection is back, so the caller stops waiting instead of
+  /// loading forever. A failure that arrives after that is still reported
+  /// through [writeError].
+  Future<void> _awaitConfirmation(String uid, Future<void> write) async {
+    var callerMovedOn = false;
+    unawaited(
+      write.then<void>(
+        (_) {},
+        onError: (Object error) {
+          if (!callerMovedOn || _disposed || uid != _uid) return;
+          _writeError = error;
+          notifyListeners();
+        },
+      ),
+    );
+    try {
+      await write.timeout(writeConfirmTimeout);
+    } on TimeoutException {
+      // Queued on the device; Firestore sends it when the connection is back.
+    } finally {
+      callerMovedOn = true;
     }
   }
 

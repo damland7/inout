@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inout_app/data/account_sync.dart';
 import 'package:inout_app/data/auth_session.dart';
@@ -114,6 +116,60 @@ void main() {
         s.sync.isShowingCachedData,
         isFalse,
         reason: 'A is no longer listened to',
+      );
+      s.dispose();
+    });
+  });
+
+  group('Step 5.2 saves without a connection', () {
+    test('a save the server never confirms stops waiting', () async {
+      final s = _Sync();
+      await s.openHome('A');
+      s.data.holdMealWrite = Completer<void>();
+
+      var finished = false;
+      final save = s.sync
+          .saveMeal(_meal('soup'), isNew: true)
+          .then((_) => finished = true);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(finished, isFalse, reason: 'still within the timeout');
+
+      await save.timeout(const Duration(seconds: 2));
+      expect(finished, isTrue);
+      expect(s.sync.writeError, isNull);
+
+      // The connection is back: the queued change reaches the server.
+      s.data.holdMealWrite!.complete();
+      await _drain();
+      expect(s.data.writes, ['saveMeal A soup new']);
+      expect(s.state.meals.single.id, 'soup');
+      s.dispose();
+    });
+
+    test('a failure that arrives after the timeout is still reported', () async {
+      final s = _Sync();
+      await s.openHome('A');
+      s.data
+        ..holdMealWrite = Completer<void>()
+        ..failNextMealWrite = StateError('permission-denied');
+
+      await s.sync.saveMeal(_meal('soup'), isNew: true);
+      expect(s.sync.writeError, isNull);
+
+      s.data.holdMealWrite!.complete();
+      await _drain();
+      expect(s.sync.writeError, isA<StateError>());
+      s.dispose();
+    });
+
+    test('a quick server error still reaches the form', () async {
+      final s = _Sync();
+      await s.openHome('A');
+      s.data.failNextMealWrite = StateError('permission-denied');
+
+      await expectLater(
+        s.sync.saveMeal(_meal('soup'), isNew: true),
+        throwsStateError,
       );
       s.dispose();
     });
