@@ -63,14 +63,17 @@ Future<void> _drain() async {
 }
 
 class _Harness {
-  _Harness({FakeUserData? repository, TabPreferences? tabs})
-    : state = InOutState(
-        clock: () => _today,
-        seedDemoData: false,
-        tabPreferences: tabs,
-      ),
-      auth = FakeAuthGateway(),
-      data = repository ?? FakeUserData();
+  _Harness({
+    FakeUserData? repository,
+    TabPreferences? tabs,
+    FakeAuthGateway? gateway,
+  }) : state = InOutState(
+         clock: () => _today,
+         seedDemoData: false,
+         tabPreferences: tabs,
+       ),
+       auth = gateway ?? FakeAuthGateway(),
+       data = repository ?? FakeUserData();
 
   final InOutState state;
   final FakeAuthGateway auth;
@@ -99,6 +102,17 @@ class _Harness {
       ),
     );
   }
+}
+
+// signOut completes and clears currentUser before the stream catches up.
+class _DelayedSignOut extends FakeAuthGateway {
+  final notification = Completer<void>();
+
+  @override
+  Stream<String?> uidChanges() => super.uidChanges().asyncMap((uid) async {
+    if (uid == null) await notification.future;
+    return uid;
+  });
 }
 
 class _WorkoutReadData extends FakeUserData {
@@ -362,6 +376,52 @@ void main() {
       expect(find.text('Late A'), findsNothing);
       expect(h.state.profile.name, 'Berk');
     });
+
+    testWidgets(
+      'Back cannot reopen Home while the signed-out event is delayed',
+      (tester) async {
+        final gateway = _DelayedSignOut();
+        final h = _Harness(gateway: gateway);
+        await h.pump(tester);
+        h.auth.emit('A');
+        await _flush(tester);
+        h.data.emitAll(
+          'A',
+          profile: _profile('Ayse'),
+          meals: [_meal('a', 'Oats')],
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('nav-profile')));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Log out'),
+          180,
+          scrollable: find.descendant(
+            of: find.byKey(const PageStorageKey('profile-scroll')),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        await tester.tap(find.text('Log out'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Log Out'));
+        await tester.pumpAndSettle();
+        expect(gateway.signOutCalls, 1);
+        expect(gateway.currentUser, isNull);
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(HomeScreen, skipOffstage: false), findsNothing);
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(h.state.accountUid, isNull);
+        expect(h.state.meals, isEmpty);
+        expect(h.data.isListening('A'), isFalse);
+
+        gateway.notification.complete();
+        await tester.pumpAndSettle();
+        final login = tester.element(find.byType(LoginScreen));
+        expect(Navigator.of(login).canPop(), isFalse);
+      },
+    );
 
     testWidgets('logging out signs out of the backend and returns to Log In', (
       tester,
