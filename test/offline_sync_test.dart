@@ -174,4 +174,34 @@ void main() {
       s.dispose();
     });
   });
+
+  group('Step 5.2 cached data per account', () {
+    test('after logout the next account never sees the previous meals', () async {
+      final s = _Sync();
+      await s.openHome('A', meals: [_meal('oats')]);
+      expect(s.state.meals.single.id, 'oats');
+
+      final shown = <String>[];
+      s.state.addListener(
+        () => shown.addAll(s.state.meals.map((meal) => meal.id)),
+      );
+
+      s.auth.emit(null);
+      await _drain();
+      expect(s.state.meals, isEmpty);
+      expect(s.data.isListening('A'), isFalse);
+
+      s.auth.emit('B');
+      await _drain();
+      // A late snapshot for A must not reach B's session.
+      s.data.emitMeals('A', [_meal('late')]);
+      s.data.emitAll('B', profile: _profile, meals: [_meal('tea')]);
+      await _drain();
+
+      expect(s.state.meals.map((meal) => meal.id), ['tea']);
+      expect(shown, isNot(contains('oats')));
+      expect(shown, isNot(contains('late')));
+      s.dispose();
+    });
+  });
 }
