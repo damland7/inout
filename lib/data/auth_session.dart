@@ -47,6 +47,7 @@ class AuthSession extends ChangeNotifier {
 
   AuthState _state = const AuthLoading();
   Object? _error;
+  bool _disposed = false;
 
   AuthState get state => _state;
 
@@ -60,7 +61,18 @@ class AuthSession extends ChangeNotifier {
   /// so no protected screen opens on an unknown session.
   Object? get error => _error;
 
-  Future<void> signOut() => _gateway.signOut();
+  Future<void> signOut() async {
+    final previous = _state;
+    await _gateway.signOut();
+    // The stream may report sign-out later. Close the old navigator now,
+    // but leave a newer session alone if the account changed while waiting.
+    if (!_disposed &&
+        previous is SignedIn &&
+        identical(_state, previous) &&
+        _gateway.currentUser == null) {
+      _onUid(null);
+    }
+  }
 
   void _onUid(String? uid) {
     _error = null;
@@ -80,6 +92,7 @@ class AuthSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _subscription.cancel();
     super.dispose();
   }

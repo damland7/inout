@@ -7,6 +7,7 @@ import '../../shared/contracts.dart';
 import '../../shared/formatters.dart';
 import '../../shared/models.dart';
 import '../../shared/theme/app_spacing.dart';
+import '../../shared/widgets/offline_banner.dart';
 import '../history/history_screen.dart';
 import '../profile/profile_screen.dart';
 import '../workout/workout_feedback.dart';
@@ -280,54 +281,14 @@ class _DayDataNotice extends StatelessWidget {
       );
     }
     if (sync.isShowingCachedData) {
-      final onColor = theme.colorScheme.onSecondaryContainer;
-      return Padding(
-        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-        child: Card(
-          key: const ValueKey('home-offline-banner'),
-          color: theme.colorScheme.secondaryContainer,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: AppSpacing.sm,
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.cloud_off_outlined, color: onColor),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Text(
-                    _offlineMessage(sync, AppScope.of(context).state.today),
-                    style: TextStyle(color: onColor),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+      return OfflineBanner(
+        key: const ValueKey('home-offline-banner'),
+        sync: sync,
       );
     }
     return const SizedBox.shrink();
   }
 }
-
-/// Step 5.2: the data on Home came from Firestore's device cache. Says when
-/// the server last confirmed it and whether changes are still waiting.
-String _offlineMessage(AccountSync sync, DateTime today) {
-  final updated = sync.lastServerUpdate;
-  final day = updated == null || calendarDate(updated) == calendarDate(today)
-      ? ''
-      : '${dayLabel(updated)}, ';
-  final when = updated == null ? '' : ' (updated $day${_clockLabel(updated)})';
-  final pending = sync.hasPendingWrites
-      ? ' Your changes will sync when you are back online.'
-      : '';
-  return 'Offline: showing saved data$when.$pending';
-}
-
-String _clockLabel(DateTime time) =>
-    '${time.hour.toString().padLeft(2, '0')}:'
-    '${time.minute.toString().padLeft(2, '0')}';
 
 class _DateBar extends StatelessWidget {
   const _DateBar({required this.date, required this.today});

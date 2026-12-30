@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/app_routes.dart';
+import '../../data/account_sync.dart';
 import '../../data/auth_session.dart';
 import '../account/account_feedback.dart';
 import '../../shared/contracts.dart';
 import '../../shared/formatters.dart';
+import '../../shared/widgets/offline_banner.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -55,6 +57,7 @@ class ProfileScreen extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Change password'),
         content: Text(
           'We will send a link to $email so you can choose a new password.',
@@ -88,6 +91,7 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final services = AppScope.of(context);
     final profile = services.state.profile;
+    final sync = context.watch<AccountSync?>();
     final theme = Theme.of(context);
     final mode = switch (profile.themeMode) {
       ThemeMode.system => 'System',
@@ -102,24 +106,36 @@ class ProfileScreen extends StatelessWidget {
           key: const PageStorageKey('profile-scroll'),
           padding: const EdgeInsets.all(16),
           children: [
+            if (sync != null && sync.isShowingCachedData)
+              OfflineBanner(sync: sync),
             const SizedBox(height: 8),
             Center(
               child: CircleAvatar(
                 radius: 36,
-                child: Text(
-                  initials(profile.name),
-                  style: theme.textTheme.headlineSmall,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    initials(profile.name),
+                    style: theme.textTheme.headlineSmall,
+                  ),
                 ),
               ),
             ),
             const SizedBox(height: 16),
             Text(
               profile.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: theme.textTheme.headlineSmall,
             ),
             const SizedBox(height: 8),
-            Text(profile.email, textAlign: TextAlign.center),
+            Text(
+              profile.email,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 24),
             Card(
               child: Padding(

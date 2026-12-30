@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../app/app_routes.dart';
+import '../../data/account_sync.dart';
 import '../../shared/contracts.dart';
 import '../../shared/formatters.dart';
+import '../../shared/widgets/offline_banner.dart';
 
 class HistoryScreen extends StatelessWidget {
   const HistoryScreen({super.key});
@@ -16,6 +19,7 @@ class HistoryScreen extends StatelessWidget {
       meals: state.meals,
       workouts: state.workouts,
     );
+    final sync = context.watch<AccountSync?>();
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('History')),
@@ -25,6 +29,8 @@ class HistoryScreen extends StatelessWidget {
           key: const PageStorageKey('history-scroll'),
           padding: const EdgeInsets.all(16),
           children: [
+            if (sync != null && sync.isShowingCachedData)
+              OfflineBanner(sync: sync),
             Text(
               'Last 7 days · ${dayLabel(report.days.first.date)}'
               '${report.days.first.date.year == report.days.last.date.year ? '' : ' ${report.days.first.date.year}'} – '
@@ -42,8 +48,10 @@ class HistoryScreen extends StatelessWidget {
                 style: theme.textTheme.headlineSmall,
               ),
               const SizedBox(height: 12),
-              const Text(
-                'Your daily totals will appear here after you log meals or workouts.',
+              Text(
+                sync?.isShowingCachedData == true
+                    ? 'No meals or workouts are saved on this device for the last 7 days.'
+                    : 'Your daily totals will appear here after you log meals or workouts.',
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 24),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../data/account_sync.dart';
 import '../../shared/contracts.dart';
 
 class EditProfileScreen extends StatefulWidget {
@@ -103,8 +105,17 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       return;
     }
     if (!mounted) return;
+    final pending = context.read<AccountSync?>()?.hasPendingWrites ?? false;
     await _close();
-    messenger.showSnackBar(const SnackBar(content: Text('Profile updated')));
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          pending
+              ? 'Saved on this device. Waiting to sync.'
+              : 'Profile updated',
+        ),
+      ),
+    );
   }
 
   @override
