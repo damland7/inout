@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../app/app_routes.dart';
+import '../../data/account_sync.dart';
 import '../../shared/contracts.dart';
 import '../../shared/formatters.dart';
 import '../../shared/models.dart';
@@ -201,6 +203,7 @@ class _MealEditorScreenState extends State<MealEditorScreen> {
       return;
     }
     if (!mounted) return;
+    final pending = context.read<AccountSync?>()?.hasPendingWrites ?? false;
     setState(() => _busy = false);
     _rememberStartValues();
 
@@ -208,12 +211,17 @@ class _MealEditorScreenState extends State<MealEditorScreen> {
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.check_circle_outline),
-        title: Text(_isEdit ? 'Meal updated' : 'Meal saved'),
+        icon: Icon(pending ? Icons.sync : Icons.check_circle_outline),
+        title: Text(
+          pending
+              ? 'Saved on this device'
+              : (_isEdit ? 'Meal updated' : 'Meal saved'),
+        ),
         content: Text(
           '$name (${_servingsText(_servings)}, ${kcal(_total)} kcal) was '
           '${_isEdit ? 'updated' : 'added to ${_mealType.label}'} on '
-          '${dayLabel(_date)}.',
+          '${dayLabel(_date)}.'
+          '${pending ? '\nWaiting to sync when you are back online.' : ''}',
         ),
         actions: [
           FilledButton(

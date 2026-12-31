@@ -152,6 +152,47 @@ void main() {
     expect(find.text('Meal saved'), findsOneWidget);
   });
 
+  testWidgets('an offline meal edit is shown as waiting to sync', (
+    tester,
+  ) async {
+    final app = _App();
+    await app.start(tester);
+    await app.openHome(tester, meals: [_meal('oats')]);
+    await tester.tap(find.byKey(const ValueKey('home-meal-oats')));
+    await tester.pumpAndSettle();
+
+    final decrease = find.byKey(const ValueKey('meal-servings-decrease'));
+    await tester.ensureVisible(decrease);
+    await tester.tap(decrease);
+    await tester.pump();
+
+    final heldWrite = Completer<void>();
+    app.data.holdMealWrite = heldWrite;
+    final save = find.byKey(const ValueKey('meal-save'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pump();
+    app.data.emitMeals('A', [_meal('oats', servings: 1.5)]);
+    app.data.emitSyncStatus('A', fromCache: true, hasPendingWrites: true);
+    await _flush(tester);
+    expect(find.byKey(const ValueKey('meal-saved-ok')), findsNothing);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Meal updated'), findsNothing);
+    expect(find.text('Saved on this device'), findsOneWidget);
+    expect(find.textContaining('Waiting to sync'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('meal-saved-ok')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-meal-oats')), findsOneWidget);
+
+    heldWrite.complete();
+    app.data.emitSyncStatus('A', fromCache: false);
+    await _flush(tester);
+    expect(app.data.meals['A']!.single.servings, 1.5);
+  });
+
   group('D3 Home waiting and error states', () {
     testWidgets('a meal read error after loading stays on Home and retries', (
       tester,
