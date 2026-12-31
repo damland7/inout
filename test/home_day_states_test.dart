@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inout_app/app/app_routes.dart';
 import 'package:inout_app/app/inout_app.dart';
 import 'package:inout_app/app/inout_root.dart';
 import 'package:inout_app/data/firestore_schema.dart';
@@ -111,6 +112,46 @@ Finder _remaining(String kcal) => find.descendant(
 );
 
 void main() {
+  testWidgets('rapid Save Meal taps attempt one account write', (tester) async {
+    final app = _App();
+    await app.start(tester);
+    await app.openHome(tester);
+    tester
+        .state<NavigatorState>(find.byType(Navigator))
+        .pushNamed(
+          AppRoutes.mealEditor,
+          arguments: MealEditorArguments(
+            date: _today,
+            food: const FoodItem(
+              id: 'catalog-oats',
+              name: 'Catalog oats',
+              servingLabel: '1 bowl',
+              kcalPerServing: 180,
+              imageUrl: '',
+            ),
+          ),
+        );
+    await tester.pumpAndSettle();
+
+    final heldWrite = Completer<void>();
+    app.data.holdMealWrite = heldWrite;
+    final save = find.byKey(const ValueKey('meal-save'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    // Deliver both taps before the next rebuild can disable the button.
+    await tester.tap(save);
+    await _flush(tester);
+    expect(app.data.mealWriteAttempts, 1);
+    expect(app.data.meals['A'], isEmpty);
+    expect(find.text('Meal saved'), findsNothing);
+
+    heldWrite.complete();
+    await tester.pumpAndSettle();
+    expect(app.data.mealWriteAttempts, 1);
+    expect(app.data.meals['A']!.single.foodName, 'Catalog oats');
+    expect(find.text('Meal saved'), findsOneWidget);
+  });
+
   group('D3 Home waiting and error states', () {
     testWidgets('a meal read error after loading stays on Home and retries', (
       tester,
