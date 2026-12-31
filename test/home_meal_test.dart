@@ -251,6 +251,13 @@ void main() {
 
       final balance = find.byKey(const ValueKey('home-balance'));
       expect(find.byKey(const ValueKey('home-empty')), findsOneWidget);
+      final empty = find.byKey(const ValueKey('home-empty'));
+      for (final label in ['No entries yet', 'Add Meal', 'Add Workout']) {
+        expect(
+          find.descendant(of: empty, matching: find.text(label)),
+          findsOneWidget,
+        );
+      }
       expect(
         find.descendant(of: balance, matching: find.text('2,000 kcal')),
         findsOneWidget,
